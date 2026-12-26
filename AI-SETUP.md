@@ -4,7 +4,7 @@ Open a GitHub repository in Kabada, click **Agent**, and expand the provider nam
 
 ## Using a phone
 
-**Run (Cloud)** launches the repository in E2B through the Kabada backend. The operator needs `E2B_API_KEY` for that button. This is independent of your agent provider. Running the repository uses the committed GitHub branch. Push edits before restarting the cloud preview.
+**Run (Cloud)** launches the repository in E2B through the Kabada backend. The operator needs `E2B_API_KEY` for that button. This is independent of your agent provider. Each session clones the public GitHub branch into a separate VM and overlays eligible text drafts before starting a preview or check. Stop the sandbox when finished. Checks and preview share that session.
 
 For phone-only chat, choose OpenRouter, sign in or paste a personal key, and tap **Remember on this device** before **Use OpenRouter**. This step is optional. Kabada remembers one connection per provider and opens the most recently saved one when the IDE starts. It asks again before enabling potentially billable providers. Check the provider dashboard for account quotas. The local bridge options require software on the browser's device and are generally unsuitable for phones.
 
@@ -44,9 +44,25 @@ Select the agent in the panel, follow its setup steps and download the **bridge*
 
 The bridge runs installed software with the local user's permissions in a temporary directory. Use trusted installations, configurations, repositories and IDE deployments. Tool restrictions are defense in depth. The directory is not an OS security boundary. The bridge sends the supplied conversation to the agent over stdin. The agent can retain session data according to its configuration.
 
-## Context and edits
+## Ask, Plan and Agent
 
-With context enabled the IDE includes repository metadata, a bounded file tree, the current draft and selected text files. Use `@src/index.ts` to prioritize a file. Filters omit common secret filenames but cannot identify all sensitive content. Turn off context before asking a general question. Changing provider, model, credentials or context clears chat history. Review the complete suggested text before applying. Suggestions replace entire files and can omit code when input is truncated. Applied drafts live in memory. Push each file explicitly before leaving the IDE. Agents do not control the preview terminal or push automatically.
+Open the **Agent** panel and choose a mode.
+
+- **Ask** can search the imported repository, read files and answer questions.
+- **Plan** investigates without editing and returns a proposed sequence of changes and tests.
+- **Agent** can also replace unique blocks in previously read files and create text files. It applies changes to local drafts during the task. Expand a change to see the edited span or tap **Open**. Use **Undo last task edits** before manually editing or committing. **Commit & Push** requires explicit review and confirmation for each file. The agent cannot push.
+
+Use `@src/index.ts` to prioritize a file. The model can request more source as needed. Reads are paginated and searches use literal strings. Only imported text files and drafts are available. Import exclusions, binary files and files over 1.5 million bytes can limit coverage. Filename filters cannot identify all secrets. Turn off repository context to disable workspace tools and sharing of repository data. Only connect trusted providers.
+
+The browser runs the loop, so keep the tab active. Stop cancels the current request where supported and retains drafts for review. Reloading loses unsaved drafts. **Settings** lets you adjust model calls per task, API output budget, and reasoning effort on supported models. The default is 24 calls, with a maximum selectable budget of 96. Tool calls, model retries and extra context consume quota. The agent uses native function calls where supported, or structured JSON operations with the same permissions. Bridges keep their local command restrictions. Context budgets are estimates per provider. Older history is condensed into excerpts. A model may still stop early or fail to follow the protocol.
+
+**Remember this project chat** is opt-in. Kabada encrypts up to 100 recent chat messages in this browser for the current container, provider, model and context setting. Memory includes pasted code and draft paths. It does not restore draft contents, a VM or a running task. The connection and chat have separate settings. Uncheck chat memory to remove the stored transcript or use the trash icon to clear it.
+
+### Cloud verification
+
+**Cloud checks & preview** is enabled by default for Agent mode with context. Disable it before sending a request if you do not trust the repo or do not want E2B usage. E2B runs the repository's own code, including dependency scripts, with network access. Check output may be sent to the model. Keep secrets out of the repository. The IDE does not inject model or GitHub credentials into the preview VM.
+
+The agent can request install, test, build, lint, typecheck, tsc, node-test, pytest and unittest commands. Before finishing it checks for typecheck, test and build scripts in affected npm packages and looks for Python tests. Failed verification is returned to the model while steps remain. Check the activity log for actual results. The preview expects a supported npm dev server. Non-web projects and projects requiring extra services may need manual setup. Cloud checks and previews use the server's E2B credits even with a free model. The separate OpenCode inference sandbox uses the personal E2B key.
 
 ## Operator setup
 
@@ -54,4 +70,6 @@ Use Node 22+ and the existing project setup. Set `VITE_API_URL` to the trusted H
 
 Serve `/agent-auth.html` as a separate HTML entry with `Cross-Origin-Opener-Policy: same-origin-allow-popups`. Keep the main page's cross-origin isolation settings. Serve `/kabada-bridge.mjs` as a static file. The dev server and Vercel configuration include these settings. Deploy both frontend and backend together.
 
-Run `node --test backend/test/*.test.js` from the repository root with port 47831 available. Run `npx tsc --noEmit` and `npm run build` in the frontend. Tests mock upstream inference and do not verify a real account's quota.
+Cloud sessions use random capabilities kept in process memory. Use one backend instance or sticky routing. A backend restart loses active mappings. VMs have a 15-minute inactivity timeout. Restrict access and enforce per-user compute quotas before opening cloud execution to the public.
+
+Run `node --test backend/test/*.test.js frontend/test/*.test.mjs` on Node 24 from the repository root with port 47831 available. Run `npx tsc --noEmit` and `npm run build` in the frontend. Tests mock upstream inference and do not verify a real account's quota.

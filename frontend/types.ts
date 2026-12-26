@@ -114,6 +114,7 @@ export interface GitHubCommitResult {
 // ─── AI Agent Types ──────────────────────────────────────────────────
 export interface AgentFileChange {
   action: 'edit' | 'create';
+  original?: string;
   path: string;
   content: string;
 }
@@ -122,18 +123,8 @@ export interface AgentMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
   fileChanges?: AgentFileChange[];
+  activity?: string[];
   timestamp?: number;
-}
-
-export interface AgentRepoContext {
-  fileTree: string;
-  fileContents: string;
-}
-
-export interface AgentResponse {
-  reply: string;
-  fileChanges: AgentFileChange[];
-  usage?: any;
 }
 
 // ─── Cloud Sandbox (E2B) Types ──────────────────────────────────────────

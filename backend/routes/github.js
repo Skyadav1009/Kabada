@@ -595,7 +595,7 @@ router.post('/commit', async (req, res) => {
         let currentSha = null;
         try {
             const fileInfo = await fetchJson(
-                `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(safePath)}?ref=${encodeURIComponent(branch)}`,
+                `https://api.github.com/repos/${owner}/${repo}/contents/${safePath.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(branch)}`,
                 githubHeaders
             );
             currentSha = fileInfo.sha;
@@ -617,7 +617,7 @@ router.post('/commit', async (req, res) => {
             putBody.sha = currentSha;
         }
 
-        const putUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURIComponent(safePath)}`;
+        const putUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${safePath.split("/").map(encodeURIComponent).join("/")}`;
 
         // Use https to make a PUT request
         const result = await new Promise((resolve, reject) => {

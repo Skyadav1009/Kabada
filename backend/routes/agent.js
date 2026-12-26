@@ -10,7 +10,7 @@ setInterval(() => {
     for (const [ip, entry] of rateLimitMap) if (entry.resetAt <= Date.now()) rateLimitMap.delete(ip);
 }, RATE_WINDOW).unref();
 
-function checkRateLimit(ip) {
+function checkRateLimit(ip, limit) {
     const now = Date.now();
     const entry = rateLimitMap.get(ip) || { count: 0, resetAt: now + RATE_WINDOW };
 
@@ -22,14 +22,15 @@ function checkRateLimit(ip) {
     entry.count++;
     rateLimitMap.set(ip, entry);
 
-    return entry.count <= RATE_LIMIT;
+    return entry.count <= limit;
 }
 
 router.post('/chat', async (req, res) => {
     try {
         // Rate limit check
         const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
-        if (!checkRateLimit(clientIp)) {
+        const personal = req.body?.provider && req.body.provider !== 'shared';
+        if (!checkRateLimit((personal ? 'personal:' : 'shared:') + clientIp, personal ? 120 : RATE_LIMIT)) {
             return res.status(429).json({
                 error: 'Rate limit exceeded. Please wait a moment before sending another message.',
             });
@@ -37,12 +38,26 @@ router.post('/chat', async (req, res) => {
 
         res.set('Cache-Control', 'no-store');
         const { message, repoContext, chatHistory, repoInfo } = req.body;
-        if (typeof message !== 'string' || !message.trim() || message.length > 12000) {
-            return res.status(400).json({ error: 'Enter a message of up to 12,000 characters.' });
+        if (typeof message !== 'string' || !message.trim() || message.length > (req.body.step ? 700000 : 12000)) {
+            return res.status(400).json({ error: 'Message missing or context too large.' });
         }
         const header = req.get('Authorization');
         if (header && !header.startsWith('Bearer ')) {
             return res.status(400).json({ error: 'Invalid authorization.' });
+        }
+        if (req.body.step) {
+            const { instructions, mode } = req.body;
+            if (typeof instructions !== 'string' || instructions.length > 16000 || !['ask', 'plan', 'agent'].includes(mode)) {
+                return res.status(400).json({ error: 'Invalid agent step.' });
+            }
+            const controller = new AbortController();
+            res.once('close', () => controller.abort());
+            const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]);
+            const result = await infer(req.body, header?.slice(7), [
+                { role: 'system', content: instructions },
+                { role: 'user', content: message },
+            ], signal);
+            return res.json(result);
         }
         const messages = [
             { role: 'system', content: [

@@ -1,248 +1,182 @@
 const express = require('express');
+const { randomBytes, createHash } = require('node:crypto');
 const { Sandbox } = require('@e2b/code-interpreter');
 const router = express.Router();
 
-// Keep track of active sandboxes by owner/repo/branch key
-const activeSandboxes = new Map();
+// Only the browser that created a session receives its opaque capability.
+// A public repo name, preview hostname or sandbox ID is never authorization.
+const sessions = new Map();
+const root = '/home/user/project';
+const ttl = 15 * 60 * 1000;
+const checks = new Map([
+    ['install', 'npm install --no-audit --no-fund --prefer-offline'],
+    ['test', 'npm test'],
+    ['build', 'npm run build'],
+    ['lint', 'npm run lint'],
+    ['typecheck', 'npm run typecheck'],
+    ['tsc', './node_modules/.bin/tsc --noEmit'],
+    ['node-test', 'node --test'],
+    ['pytest', 'python -m pytest -q'],
+    ['unittest', 'python -m unittest discover'],
+]);
+const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+const validPath = path => typeof path === 'string' && path.length <= 512 && !/[\x00-\x1f\\:]/.test(path)
+    && path.split('/').every(p => p && p !== '.' && p !== '..' &&
+        !/^(?:\.git|node_modules|\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|\.aws|\.pypirc|credentials(?:\.json)?|id_rsa|id_ed25519|.*\.(?:pem|key|p12))$/i.test(p));
+const clean = output => String(output || '').replace(/\x1b\[[\d;]*m/g, '').replace(/[\x00-\x08\x0b-\x1f]/g, '').slice(-24000);
+const invalid = message => Object.assign(new Error(message), { status: 400 });
+const info = s => ({ id: s.box.sandboxId, key: s.key, status: s.port ? 'running' : 'ready', port: s.port,
+    url: s.port ? 'https://' + s.box.getHost(s.port) : '' });
 
-// Generate a unique key for the sandbox based on repo info
-function getSandboxKey(repoInfo) {
-    if (!repoInfo || !repoInfo.owner || !repoInfo.repo) return null;
-    return `${repoInfo.owner}/${repoInfo.repo}/${repoInfo.branch || 'main'}`;
+async function dispose(s) {
+    if (s.closing) return s.closing;
+    clearTimeout(s.timer);
+    sessions.delete(s.key);
+    s.closing = s.box.kill().catch(() => {}); // E2B also enforces the VM lifetime.
+    return s.closing;
 }
 
-// Helper: dynamically find which port is actually open in the sandbox
-async function findOpenPort(sandbox, candidatePorts = [5173, 3000, 3001, 4173, 8080, 5000, 8000], maxWaitMs = 45000) {
-    const startTime = Date.now();
-    const interval = 3000;
+function expire(s) {
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => dispose(s), ttl);
+    s.timer.unref();
+}
 
-    while (Date.now() - startTime < maxWaitMs) {
-        // Check all candidate ports in parallel using ss (socket statistics)
-        try {
-            const ssCmd = await sandbox.commands.run(
-                `ss -tlnp 2>/dev/null | grep LISTEN || true`,
-                { timeoutMs: 5000 }
-            );
-            const ssOutput = ssCmd.stdout || '';
-
-            for (const port of candidatePorts) {
-                if (ssOutput.includes(`:${port} `)) {
-                    console.log(`[E2B] Found listening port ${port} via ss`);
-                    return port;
-                }
-            }
-        } catch (e) { /* ignore */ }
-
-        await new Promise(resolve => setTimeout(resolve, interval));
+async function sync(s, files) {
+    if (!Array.isArray(files) || files.some(f => !validPath(f?.path) || typeof f.content !== 'string')) {
+        throw invalid('Invalid workspace file.');
     }
-
-    return null; // No port found
+    // The client sends the complete overlay on each request. Revert discarded drafts.
+    const next = new Map();
+    const writes = [];
+    for (const { path, content } of files) {
+        const hash = createHash('sha256').update(content).digest('hex');
+        next.set(path, hash);
+        if (hash !== s.overlay.get(path)) writes.push({ path: root + '/' + path, data: content });
+    }
+    for (const path of s.overlay.keys()) {
+        if (next.has(path)) continue;
+        const arg = quote(path);
+        await s.box.commands.run('if git --literal-pathspecs ls-files --error-unmatch -- ' + arg +
+            ' >/dev/null 2>&1; then git --literal-pathspecs restore --source=HEAD -- ' + arg +
+            '; else unlink -- ' + arg + ' || test ! -e ' + arg + '; fi', { cwd: root });
+    }
+    if (writes.length) await s.box.files.write(writes);
+    s.overlay = next;
 }
+
+async function execute(s, command, directory) {
+    const cwd = directory ? root + '/' + directory : root;
+    const run = async name => {
+        try {
+            const output = await s.box.commands.run(checks.get(name), {
+                cwd, envs: { CI: 'true' }, timeoutMs: 120000,
+            });
+            return { exitCode: output.exitCode, output: clean(output.stdout + '\n' + output.stderr) };
+        } catch (e) {
+            return { exitCode: Number.isInteger(e.exitCode) ? e.exitCode : 1,
+                output: clean([e.stdout, e.stderr].filter(Boolean).join('\n')) || 'Command timed out or could not start.' };
+        }
+    };
+    if (!['node-test', 'pytest', 'unittest'].includes(command)) {
+        const prefix = directory ? directory + '/' : '';
+        const manifest = ['package.json', 'package-lock.json'].map(p => s.overlay.get(prefix + p) || '-').join(':');
+        if (s.installed.get(cwd) !== manifest) {
+            const install = await run('install');
+            if (install.exitCode === 0) s.installed.set(cwd, manifest);
+            if (command === 'install' || install.exitCode !== 0) return install;
+        }
+    }
+    if (command === 'install') return { exitCode: 0, output: 'Dependencies already installed.' };
+    return run(command);
+}
+
+async function preview(s) {
+    if (s.port) return;
+    const directory = s.directory;
+    const install = await execute(s, 'install', directory);
+    if (install.exitCode !== 0) throw invalid('Dependency install failed. ' + install.output.slice(-1200));
+    const cwd = directory ? root + '/' + directory : root;
+    const host = s.box.getHost(5173);
+    await s.box.commands.run(
+        'if grep -q "vite" package.json; then npm run dev -- --host 0.0.0.0 --port 5173; else npm run dev; fi > /tmp/kabada-preview.log 2>&1',
+        { cwd, background: true, timeoutMs: 0, envs: { HOST: '0.0.0.0', __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: host } }
+    );
+    for (let i = 0; i < 30; i++) {
+        const { stdout } = await s.box.commands.run('ss -tln 2>/dev/null || true', { timeoutMs: 5000 });
+        s.port = [5173, 3000, 5174, 3001, 4173, 8080, 5000, 8000, 4200, 4321].find(port => stdout.includes(':' + port + ' ')) || 0;
+        if (s.port) return;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    const log = await s.box.commands.run('tail -25 /tmp/kabada-preview.log || true');
+    throw invalid('No dev server detected. ' + clean(log.stdout).slice(-1200));
+}
+
+router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 router.post('/start', async (req, res) => {
-    const { repoInfo } = req.body;
-
-    if (!repoInfo || !repoInfo.owner || !repoInfo.repo) {
-        return res.status(400).json({ error: 'Missing repository information' });
+    if (req.body.files && (!Array.isArray(req.body.files) || req.body.files.some(f => !validPath(f?.path) || typeof f.content !== 'string'))) {
+        return res.status(400).json({ error: 'Invalid workspace file.' });
     }
-
-    const sandboxKey = getSandboxKey(repoInfo);
-
-    // Check if we already have a running sandbox for this repo
-    if (activeSandboxes.has(sandboxKey)) {
-        const existingInfo = activeSandboxes.get(sandboxKey);
-
-        try {
-            await Sandbox.connect(existingInfo.id);
-            console.log(`[E2B] Reusing existing sandbox for ${sandboxKey}: ${existingInfo.id}`);
-            return res.json(existingInfo);
-        } catch (err) {
-            console.log(`[E2B] Previous sandbox ${existingInfo.id} died, creating a new one...`);
-            activeSandboxes.delete(sandboxKey);
-        }
+    const { owner, repo, branch = 'main' } = req.body?.repoInfo || {};
+    if (![owner, repo].every(v => typeof v === 'string' && /^[\w-][\w.-]{0,99}$/.test(v)) ||
+        typeof branch !== 'string' || !/^[\w][\w./-]{0,199}$/.test(branch) || branch.includes('..')) {
+        return res.status(400).json({ error: 'Invalid GitHub repository or branch.' });
     }
-
-    let sandbox = null;
+    let s;
     try {
-        console.log(`[E2B] Creating new sandbox for ${sandboxKey}...`);
-
-        sandbox = await Sandbox.create({
-            timeoutMs: 15 * 60 * 1000
-        });
-
-        console.log(`[E2B] Sandbox created. ID: ${sandbox.sandboxId}`);
-
-        const urlToClone = `https://github.com/${repoInfo.owner}/${repoInfo.repo}.git`;
-        const cloneDir = `/home/user/${repoInfo.repo}`;
-        const branch = repoInfo.branch || 'main';
-
-        console.log(`[E2B] Cloning ${urlToClone} (branch: ${branch})...`);
-
-        // 1. Clone the repository
-        const cloneCmd = await sandbox.commands.run(
-            `git clone --depth 1 --branch ${branch} ${urlToClone} ${cloneDir}`,
-            { timeoutMs: 60000 }
-        );
-        if (cloneCmd.exitCode !== 0) {
-            throw new Error(`Git clone failed: ${cloneCmd.stderr}`);
-        }
-
-        console.log(`[E2B] Scanning for package.json...`);
-
-        // 2. Find where the package.json is located (monorepo support)
-        // IMPORTANT: Prefer frontend dirs for preview — backends need DBs/services that don't exist in E2B
-        let workDir = cloneDir;
-        let isVite = false;
-
-        const findCmd = await sandbox.commands.run(`find ${cloneDir} -maxdepth 2 -name "package.json"`, { timeoutMs: 10000 });
-        if (findCmd.exitCode === 0 && findCmd.stdout) {
-            const paths = findCmd.stdout.split('\n').filter(Boolean);
-
-            // Priority order: frontend > root > backend (backends need DBs we don't have)
-            const frontendDirs = ['frontend', 'client', 'web', 'app', 'ui'];
-
-            const rootPath = paths.find(p => p === `${cloneDir}/package.json`);
-            const frontendPath = paths.find(p => frontendDirs.some(dir => p.includes(`/${dir}/package.json`)));
-
-            if (frontendPath) {
-                // Monorepo with a frontend folder — use it
-                workDir = frontendPath.replace('/package.json', '');
-                console.log(`[E2B] Monorepo detected — using frontend at: ${workDir}`);
-            } else if (rootPath) {
-                workDir = cloneDir;
-                console.log(`[E2B] Using root package.json at: ${workDir}`);
-            } else if (paths.length > 0) {
-                workDir = paths[0].replace('/package.json', '');
-                console.log(`[E2B] Using first package.json found at: ${workDir}`);
-            } else {
-                console.log(`[E2B] Warning: No package.json found.`);
-            }
-        }
-
-        // 3. Detect if Vite (for --host flag)
-        const pkgJsonRaw = await sandbox.commands.run(`cat ${workDir}/package.json`, { timeoutMs: 5000 });
-        if (pkgJsonRaw.exitCode === 0 && pkgJsonRaw.stdout) {
-            if (pkgJsonRaw.stdout.includes('vite') || pkgJsonRaw.stdout.includes('svelte')) {
-                isVite = true;
-            }
-        }
-        console.log(`[E2B] isVite: ${isVite}`);
-
-        // 4. Write startup script that handles install + patch + dev server
-        console.log(`[E2B] Preparing startup script...`);
-        const hostFlag = isVite ? '-- --host 0.0.0.0' : '';
-
-        // If Vite, also write the config patch script
-        if (isVite) {
-            await sandbox.files.write('/tmp/patch_vite.js',
-                `const fs = require('fs');
-const configPath = process.argv[2];
-if (!configPath) { console.log('No config path given'); process.exit(0); }
-let c = fs.readFileSync(configPath, 'utf8');
-if (c.includes('server')) {
-  c = c.replace(/server\\s*:\\s*\\{/, 'server: { allowedHosts: true, host: true,');
-} else if (c.includes('defineConfig')) {
-  c = c.replace(/defineConfig\\s*\\(\\s*\\{/, 'defineConfig({ server: { allowedHosts: true, host: true },');
-}
-fs.writeFileSync(configPath, c);
-console.log('Patched: ' + configPath);
-`);
-        }
-
-        // Write the main startup script
-        const startupScript = `#!/bin/bash
-cd ${workDir}
-export HOST=0.0.0.0
-
-echo "[startup] npm install starting..."
-npm install --prefer-offline --no-audit --no-fund 2>&1 | tail -10 || true
-echo "[startup] npm install done"
-
-${isVite ? `echo "[startup] Patching vite config..."
-VITE_CONFIG=$(ls ${workDir}/vite.config.ts ${workDir}/vite.config.js ${workDir}/vite.config.mts ${workDir}/vite.config.mjs 2>/dev/null | head -1)
-if [ -n "$VITE_CONFIG" ]; then
-  node /tmp/patch_vite.js "$VITE_CONFIG" 2>&1 || true
-fi` : ''}
-
-echo "[startup] Starting dev server..."
-exec npm run dev ${hostFlag} 2>&1
-`;
-        await sandbox.files.write('/tmp/startup.sh', startupScript);
-        await sandbox.commands.run('chmod +x /tmp/startup.sh', { timeoutMs: 3000 });
-
-        // 5. Run the startup script in the background
-        console.log(`[E2B] Launching startup script in background...`);
-        await sandbox.commands.run(
-            'nohup bash /tmp/startup.sh > /tmp/app.log 2>&1 &',
-            { timeoutMs: 5000 }
-        );
-
-        // 6. Poll for open ports (wait up to 120s for install + server boot)
-        console.log(`[E2B] Scanning for open ports (waiting for install + server startup)...`);
-        const detectedPort = await findOpenPort(sandbox, [5173, 3000, 3001, 4173, 8080, 5000, 8000], 120000);
-        const targetPort = detectedPort || 3000;
-
-        if (detectedPort) {
-            console.log(`[E2B] ✅ Detected server on port ${detectedPort}`);
-        } else {
-            const logCheck = await sandbox.commands.run(`cat /tmp/app.log 2>/dev/null | tail -30`, { timeoutMs: 5000 });
-            console.log(`[E2B] ⚠️ No port detected after 120s. App log:\n${logCheck.stdout || '(empty)'}`);
-        }
-
-        const previewUrl = `https://${sandbox.getHost(targetPort)}`;
-        console.log(`[E2B] Preview URL: ${previewUrl}`);
-
-        const sandboxData = {
-            id: sandbox.sandboxId,
-            url: previewUrl,
-            port: targetPort,
-            status: detectedPort ? 'running' : 'starting',
-            key: sandboxKey
-        };
-
-        activeSandboxes.set(sandboxKey, sandboxData);
-        return res.json(sandboxData);
-
+        const box = await Sandbox.create({ timeoutMs: ttl, secure: true });
+        s = { key: randomBytes(32).toString('base64url'), box, port: 0, overlay: new Map(), installed: new Map() };
+        if (res.destroyed) return await dispose(s);
+        res.once('close', () => { if (!res.writableEnded) dispose(s); });
+        await box.commands.run('git clone --depth 1 --branch ' + quote(branch) +
+            ' https://github.com/' + owner + '/' + repo + '.git ' + root, { timeoutMs: 75000 });
+        await sync(s, req.body.files || []);
+        const { stdout } = await box.commands.run('find . -maxdepth 2 -type f -name package.json', { cwd: root });
+        const dirs = stdout.split('\n').filter(p => p.endsWith('/package.json')).map(p => p.slice(2, -13));
+        s.directory = ['frontend', 'client', 'web', 'app', 'ui', ''].find(dir => dirs.includes(dir)) ?? dirs[0] ?? '';
+        if (req.body.preview !== false) await preview(s);
+        if (s.closing) return;
+        expire(s);
+        sessions.set(s.key, s);
+        res.json(info(s));
     } catch (error) {
-        console.error('[E2B] Error starting sandbox:', error);
+        if (s) await dispose(s);
+        res.status(error.status === 400 ? 400 : 502).json({ error: error.status === 400 ? error.message :
+            'Cloud unavailable. Check E2B_API_KEY, credits and public GitHub branch access.' });
+    }
+});
 
-        if (sandbox) {
-            try { await sandbox.kill(); } catch (e) { /* ignore */ }
-        }
-
-        let errMsg = error.message || 'Unknown error';
-        if (errMsg.includes('InsufficientBalance')) errMsg = 'E2B Account requires credits or free tier is exhausted.';
-        if (errMsg.includes('E2B_API_KEY')) errMsg = 'Missing E2B_API_KEY in backend .env.';
-
-        res.status(500).json({ error: errMsg });
+router.post('/work', async (req, res) => {
+    const { key, command, directory = '', files, preview: show } = req.body;
+    const s = sessions.get(key);
+    if (!s) return res.status(404).json({ error: 'Cloud session expired. Start a new sandbox.' });
+    if (s.busy) return res.status(409).json({ error: 'Cloud workspace is busy.' });
+    if ((command !== undefined && !checks.has(command)) || (directory !== '' && !validPath(directory))) {
+        return res.status(400).json({ error: 'Unsupported check or directory.' });
+    }
+    s.busy = true;
+    res.once('close', () => { if (!res.writableEnded) dispose(s); });
+    try {
+        await s.box.setTimeout(ttl);
+        expire(s);
+        await sync(s, files);
+        const result = command ? await execute(s, command, directory) : {};
+        if (show) await preview(s);
+        res.json({ ...info(s), ...result });
+    } catch (error) {
+        res.status(error.status === 400 ? 400 : 502).json({ error: error.status === 400 ? error.message :
+            'Workspace sync failed. Stop and restart the sandbox.' });
+    } finally {
+        s.busy = false;
     }
 });
 
 router.post('/stop', async (req, res) => {
-    const { sandboxId } = req.body;
-
-    if (!sandboxId) {
-        return res.status(400).json({ error: 'sandboxId is required' });
-    }
-
-    try {
-        console.log(`[E2B] Stopping sandbox ${sandboxId}...`);
-
-        const sandbox = await Sandbox.connect(sandboxId);
-        await sandbox.kill();
-
-        for (const [key, value] of activeSandboxes.entries()) {
-            if (value.id === sandboxId) {
-                activeSandboxes.delete(key);
-                break;
-            }
-        }
-
-        res.json({ success: true, message: 'Sandbox stopped' });
-    } catch (error) {
-        console.error(`[E2B] Error stopping sandbox ${sandboxId}:`, error.message);
-        res.status(500).json({ error: 'Failed to stop sandbox or it was already terminated.' });
-    }
+    const s = sessions.get(req.body.key);
+    if (!s) return res.status(404).json({ error: 'Cloud session expired.' });
+    await dispose(s);
+    res.json({ success: true });
 });
 
 module.exports = router;

@@ -10,9 +10,9 @@ type Saved = {
 
 const storeName = 'providers';
 
-async function transaction<T>(mode: IDBTransactionMode, request: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function transaction<T>(mode: IDBTransactionMode, request: (store: IDBObjectStore) => IDBRequest<T>, database = 'kabada-agent'): Promise<T> {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open('kabada-agent', 1);
+        const open = indexedDB.open(database, 1);
         open.onupgradeneeded = () => open.result.createObjectStore(storeName, { keyPath: 'id' })
             .createIndex('updated', 'updated');
         open.onerror = () => reject(open.error);
@@ -68,4 +68,28 @@ export async function restoreConnection(id?: string): Promise<Connection | undef
 
 export async function forgetConnection(id: string) {
     await transaction('readwrite', store => store.delete(id));
+}
+
+// Separate database so restoring a chat can never change the default provider.
+const chats = 'kabada-project-chats';
+export async function saveChat(id: string, messages: import('../types').AgentMessage[]) {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = messages.filter(m => m.role !== 'system').slice(-100).map(m => ({
+        role: m.role, content: m.content.slice(0, 20000) +
+            (m.fileChanges?.length ? '\nPrevious drafts (verify current contents): ' + m.fileChanges.map(f => f.path).join(', ') : ''),
+    }));
+    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encode(id) }, key, encode(JSON.stringify(data)));
+    await transaction('readwrite', store => store.put({ id, key, iv, ciphertext }), chats);
+}
+
+export async function loadChat(id: string): Promise<import('../types').AgentMessage[] | undefined> {
+    const saved: Saved | undefined = await transaction('readonly', store => store.get(id), chats);
+    if (!saved) return;
+    const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv, additionalData: encode(id) }, saved.key, saved.ciphertext);
+    return JSON.parse(new TextDecoder().decode(data));
+}
+
+export async function removeChat(id: string) {
+    await transaction('readwrite', store => store.delete(id), chats);
 }

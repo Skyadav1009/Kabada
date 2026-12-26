@@ -62,7 +62,25 @@ async function openCode(apiKey, messages, signal) {
     }
 }
 
-async function infer({ provider = 'shared', model, accountId, allowBilling }, key, messages, signal) {
+function workspaceTool(mode, checks) {
+    const operations = ['list', 'search', 'read'];
+    if (mode === 'agent') operations.push('replace', 'create', ...(checks ? ['run'] : []));
+    return {
+        name: 'workspace',
+        description: 'Inspect the repository or perform one operation as specified in the system instructions.',
+        parameters: {
+            type: 'object', required: ['op'], properties: {
+                op: { type: 'string', enum: operations },
+                path: { type: 'string' }, query: { type: 'string' },
+                offset: { type: 'integer' }, before: { type: 'string' },
+                after: { type: 'string' }, command: { type: 'string' },
+            },
+        },
+    };
+}
+
+async function infer(options, key, messages, signal) {
+    let { provider = 'shared', model, accountId, allowBilling } = options;
     if (provider === 'shared') {
         check(!key, 'Choose a personal provider to use a key.');
         key = process.env.GROQ_API_KEY;
@@ -88,9 +106,23 @@ async function infer({ provider = 'shared', model, accountId, allowBilling }, ke
     check(base, 'Unsupported provider.');
     check(typeof model === 'string' && /^[@\w][\w.:/@-]{0,149}$/.test(model), 'Invalid model ID.');
     const responses = provider === 'openai';
+    const limit = provider === 'groq' || provider === 'shared' ? 8192
+        : provider === 'google' && model === 'gemini-3.5-flash-lite' ? 65536
+        : ['openai', 'zai', 'cerebras'].includes(provider) ? 32768 : 16384;
+    const tokens = Math.min(limit, [2048,4096,8192,16384,32768,65536].includes(options.output) ? options.output : 4096);
     const payload = responses
-        ? { model, input: messages, max_output_tokens: 4096, store: false }
-        : { model, messages, max_tokens: 4096, stream: false };
+        ? { model, input: messages, max_output_tokens: tokens, store: false }
+        : { model, messages, max_tokens: tokens, stream: false };
+    if (options.step && options.native && options.context) {
+        const tool = workspaceTool(options.mode, options.checks);
+        payload.tools = [responses ? { type: 'function', ...tool, strict: false } : { type: 'function', function: tool }];
+    }
+    if (options.step && ['low', 'medium', 'high'].includes(options.reasoning)) {
+        if (responses && /^(gpt-5|o[1-9])/.test(model)) payload.reasoning = { effort: options.reasoning };
+        else if (provider === 'google' || (['shared', 'groq'].includes(provider) && model.startsWith('openai/gpt-oss'))) {
+            payload.reasoning_effort = options.reasoning;
+        }
+    }
     const res = await fetch(base + (responses ? '/responses' : '/chat/completions'), {
         method: 'POST', redirect: 'error', signal,
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -98,6 +130,16 @@ async function infer({ provider = 'shared', model, accountId, allowBilling }, ke
     });
     // Provider errors can echo keys, source files or request headers.
     if (!res.ok) {
+        if (options.step && [400, 413, 422].includes(res.status)) {
+            // Retry only an explicitly rejected tool schema, never a quota or billing failure.
+            const reason = (await res.json().catch(() => null))?.error?.message;
+            if (res.status === 413 || (typeof reason === 'string' && /context.length|max_tokens|max_output_tokens|too many tokens/i.test(reason))) {
+                return { tooLarge: true };
+            }
+            if (payload.tools && typeof reason === 'string' && /tool|function.call/i.test(reason)) {
+                return { unsupportedTools: true };
+            }
+        }
         const help = {
             401: 'Check your API key.',
             402: 'No credits available. Select another provider.',
@@ -111,6 +153,17 @@ async function infer({ provider = 'shared', model, accountId, allowBilling }, ke
     const text = responses
         ? data.output?.flatMap(item => item.content || []).filter(p => p.type === 'output_text').map(p => p.text).join('\n')
         : data.choices?.[0]?.message?.content;
+    if (options.step) {
+        const calls = responses ? data.output?.filter(item => item.type === 'function_call')
+            : data.choices?.[0]?.message?.tool_calls?.map(item => item.function);
+        const actions = (calls || []).map(call => {
+            if (call?.name !== 'workspace') return { op: 'invalid' };
+            try { return typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments; }
+            catch { return { op: 'invalid' }; }
+        });
+        const truncated = data.status === 'incomplete' || data.choices?.[0]?.finish_reason === 'length';
+        return { text: text || '', actions: truncated ? [] : actions, truncated, usage: data.usage };
+    }
     return { text, usage: data.usage };
 }
 

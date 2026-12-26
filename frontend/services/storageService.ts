@@ -1,4 +1,4 @@
-import { Container, ContainerSummary, FileMeta, Message, Clipboard, GitHubImportResult, GitHubRepoInfo, GitHubCommitResult, AgentResponse, AgentRepoContext } from '../types';
+import { Container, ContainerSummary, FileMeta, Message, Clipboard, GitHubImportResult, GitHubRepoInfo, GitHubCommitResult } from '../types';
 
 // Use environment variable for API base URL, fallback to production
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -484,39 +484,33 @@ export const commitToGitHub = async (
 };
 
 // --- AI Agent APIs ---
-export const sendAgentMessage = async (
-  message: string,
-  repoContext: AgentRepoContext,
-  chatHistory: { role: string; content: string }[],
-  repoInfo: { owner: string; repo: string; branch: string },
+export const sendAgentStep = async (
+  step: import('./workspaceAgent').Step,
   connection: import('./agentCatalog').Connection,
   signal: AbortSignal
-): Promise<AgentResponse> => {
+) => {
   const { id: provider, model, key, accountId, allowBilling } = connection;
   const base = new URL(API_BASE, location.href);
   if (key && base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
     throw new Error('Personal keys require an HTTPS backend.');
   }
-  return apiRequest<AgentResponse>('/agent/chat', {
+  return apiRequest<import('./workspaceAgent').Result>('/agent/chat', {
     method: 'POST', signal, redirect: 'error',
     headers: key ? { Authorization: 'Bearer ' + key } : {},
-    body: JSON.stringify({ message, repoContext, chatHistory, repoInfo, provider, model, accountId, allowBilling }),
+    body: JSON.stringify({ ...step, step: true, provider, model, accountId, allowBilling }),
   });
 };
 
-// --- Cloud Sandbox (E2B) APIs ---
-export const startCloudSandbox = async (
-  repoInfo: { owner: string; repo: string; branch: string }
-): Promise<{ id: string; url: string; port: number; status: string; key: string }> => {
-  return await apiRequest<{ id: string; url: string; port: number; status: string; key: string }>('/sandbox/start', {
-    method: 'POST',
-    body: JSON.stringify({ repoInfo }),
-  });
-};
+export type CloudResult = import('../types').CloudSandboxInfo & { exitCode?: number; output?: string };
+export const runCloud = (
+  repoInfo: GitHubImportResult['repoInfo'], key: string | undefined,
+  files: { path: string; content: string }[], preview: boolean, signal?: AbortSignal,
+  command?: string, directory?: string
+) => apiRequest<CloudResult>(key ? '/sandbox/work' : '/sandbox/start', {
+  method: 'POST', signal, redirect: 'error',
+  body: JSON.stringify({ repoInfo, key, files, preview, command, directory }),
+});
 
-export const stopCloudSandbox = async (sandboxId: string): Promise<{ success: boolean; message: string }> => {
-  return await apiRequest<{ success: boolean; message: string }>('/sandbox/stop', {
-    method: 'POST',
-    body: JSON.stringify({ sandboxId }),
-  });
-};
+export const stopCloudSandbox = (key: string) => apiRequest('/sandbox/stop', {
+  method: 'POST', redirect: 'error', body: JSON.stringify({ key }),
+});

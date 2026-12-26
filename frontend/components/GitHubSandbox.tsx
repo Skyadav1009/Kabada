@@ -1,10 +1,13 @@
-import { restoreConnection } from '../services/savedConnections';
+import ChangePreview from './ChangePreview';
+import TaskControls from './TaskControls';
+import { runTask, safePath, type Settings, type Draft } from '../services/workspaceAgent';
+import { restoreConnection, loadChat, saveChat, removeChat } from '../services/savedConnections';
 import AgentConnections from './AgentConnections';
 import { newConnection, ready, type Connection } from '../services/agentCatalog';
-import { askAgent, prepareChrome, safePath } from '../services/agent';
+import { modelProfile, prepareChrome, requestStep } from '../services/agent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, AgentRepoContext } from '../types';
-import { getContainerById, getFileDownloadUrl, commitToGitHub, saveGitHubContainer, deleteContainer, startCloudSandbox, stopCloudSandbox } from '../services/storageService';
+import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, CloudSandboxInfo } from '../types';
+import { getContainerById, getFileDownloadUrl, commitToGitHub, saveGitHubContainer, deleteContainer, runCloud, stopCloudSandbox } from '../services/storageService';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -15,7 +18,7 @@ import {
     Share2, Play, Square, Terminal, Eye, GripHorizontal,
     RefreshCw, Loader2, AlertCircle, Edit3, Save, GitCommit,
     Key, MessageSquare, Bot, Send, Sparkles, FileEdit, FilePlus,
-    Zap, Trash2, Lock, Settings
+    Zap, Trash2, Lock
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -89,7 +92,9 @@ function getLanguageFromFilename(filename: string): string {
 function isTextFile(filename: string): boolean {
     const ext = filename.split('.').pop()?.toLowerCase() || '';
     const textExts = new Set([
-        'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs',
+        'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'vue', 'svelte', 'astro',
+        'dart', 'kt', 'swift', 'php', 'gradle', 'cs', 'lua', 'ex', 'exs', 'r',
+        'tf', 'prisma', 'proto', 'properties', 'sass', 'styl',
         'json', 'html', 'htm', 'css', 'scss', 'less',
         'md', 'mdx', 'txt', 'xml', 'svg', 'yaml', 'yml', 'toml',
         'py', 'rb', 'go', 'rs', 'java', 'c', 'cpp', 'h',
@@ -289,6 +294,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [modifiedFiles, setModifiedFiles] = useState<Set<string>>(new Set());
     const [showCommitModal, setShowCommitModal] = useState(false);
     const [commitMessage, setCommitMessage] = useState('');
+    const [commitPath, setCommitPath] = useState('');
     const [githubToken, setGithubToken] = useState('');
     const [isCommitting, setIsCommitting] = useState(false);
     const [commitError, setCommitError] = useState('');
@@ -307,7 +313,44 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         });
         return () => { cancelled = true; };
     }, []);
-    const [includeContext, setIncludeContext] = useState(true);
+    const [settings, setSettings] = useState<Settings>({
+        mode: 'agent', steps: 24, output: 16384, reasoning: 'auto', checks: true, context: true,
+    });
+    const [activity, setActivity] = useState<string[]>([]);
+    const [rememberChat, setRememberChat] = useState(false);
+    const [chatLoading, setChatLoading] = useState(true);
+    const [memoryError, setMemoryError] = useState('');
+    const chatId = JSON.stringify([importResult.containerId, connection.id, connection.model, settings.context]);
+    const saveQueue = useRef(Promise.resolve());
+    useEffect(() => {
+        let cancelled = false;
+        setAgentMessages([]);
+        setRememberChat(false);
+        setMemoryError('');
+        setChatLoading(true);
+        saveQueue.current.then(() => loadChat(chatId)).then(saved => {
+            if (saved && !cancelled) {
+                setAgentMessages(saved);
+                setRememberChat(true);
+            }
+        }).catch(() => {
+            if (!cancelled) setMemoryError('Chat memory unavailable.');
+        }).finally(() => { if (!cancelled) setChatLoading(false); });
+        return () => { cancelled = true; };
+    }, [chatId]);
+    const persistChat = (messages?: AgentMessage[]) => {
+        setMemoryError('');
+        saveQueue.current = saveQueue.current.then(() => messages ? saveChat(chatId, messages) : removeChat(chatId))
+            .catch(() => setMemoryError('Chat storage failed. Check browser storage permissions.'));
+    };
+    const undoPoint = useRef<{ drafts: Map<string, string>; files: FileMeta[]; modified: Set<string>; version: number } | null>(null);
+    const version = useRef(0);
+    const [undoAvailable, setUndoAvailable] = useState(false);
+    const invalidateUndo = () => {
+        version.current++;
+        undoPoint.current = null;
+        setUndoAvailable(false);
+    };
     const [agentStatus, setAgentStatus] = useState('');
     const activeRequest = useRef<AbortController | null>(null);
     const drafts = useRef(new Map<string, string>());
@@ -333,7 +376,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [hasPackageJson, setHasPackageJson] = useState(false);
 
     // Cloud Sandbox state
-    const [cloudSandboxId, setCloudSandboxId] = useState<string>('');
+    const cloud = useRef<CloudSandboxInfo | null>(null);
 
     // Save/Delete Container state
     const [showSaveModal, setShowSaveModal] = useState(false);
@@ -443,7 +486,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 return response.text();
             })
             .then(text => {
-                if (!cancelled) setFileContent(text.length > 102400 ? text.slice(0, 102400) + '\n\n... (file truncated at 100KB)' : text);
+                if (!cancelled) setFileContent(text);
             })
             .catch(() => { if (!cancelled) setFileContent('// Error loading file content'); })
             .finally(() => { if (!cancelled) setFileLoading(false); });
@@ -544,80 +587,72 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // ─── Cloud Sandbox (E2B) flow ────────────────────────────────────
 
-    const startCloudSandboxFlow = async () => {
-        if (!importResult?.repoInfo || containerStatus !== 'idle') return;
+    const overlay = () => Array.from(new Map([...pushed.current, ...drafts.current]))
+        .filter(([path]) => safePath(path)).map(([path, content]) => ({ path, content }));
 
-        setBottomPanel('terminal');
-        setContainerStatus('booting');
-        setStatusMessage('Starting Cloud Sandbox...');
+    const resetCloud = () => {
+        cloud.current = null;
+        setContainerStatus('idle');
+        setStatusMessage('');
+        setPreviewUrl('');
+    };
 
-        const term = terminalRef.current;
-        if (term) {
-            term.clear();
-            term.writeln('\x1b[1;34m☁️  Starting E2B Cloud Sandbox (Full-Stack VM)...\x1b[0m');
-            term.writeln('\x1b[90m   This spins up a real Linux container with Node, Python, and DB support.\x1b[0m');
-            term.writeln('');
-        }
-
-        try {
-            if (term) {
-                term.writeln('\x1b[36m↳\x1b[0m Cloning repository and installing dependencies (this may take 1-2 mins)...');
-            }
-
-            // Call the backend API
-            const result = await startCloudSandbox(importResult.repoInfo);
-
-            setCloudSandboxId(result.id);
-            setPreviewUrl(result.url);
+    const syncCloud = async (preview: boolean, signal?: AbortSignal, command?: string, directory?: string) => {
+        const files = overlay();
+        signal?.throwIfAborted();
+        if (!cloud.current) {
+            setContainerStatus('booting');
+            setStatusMessage('Creating isolated cloud workspace…');
+            const result = await runCloud(importResult.repoInfo, undefined, files, preview, signal);
+            cloud.current = result;
             setContainerStatus('ready');
-            setStatusMessage(`Cloud Sandbox running on ${result.url}`);
+            setPreviewUrl(result.url);
+            if (!command) return result;
+        }
+        try {
+            const result = await runCloud(importResult.repoInfo, cloud.current.key, files, preview, signal, command, directory);
+            cloud.current = result;
+            setPreviewUrl(result.url);
+            if (preview && iframeRef.current && result.url) iframeRef.current.src = result.url;
+            return result;
+        } catch (error) {
+            if (signal?.aborted || (error instanceof Error && error.message.includes('session expired'))) resetCloud();
+            throw error;
+        }
+    };
 
-            if (term) {
-                term.writeln('\x1b[32m✓\x1b[0m Cloud Sandbox ready!');
-                term.writeln('');
-                term.writeln(`\x1b[1;32m🚀 Live Preview available at ${result.url}\x1b[0m`);
-                term.writeln('\x1b[90m   Switch to the Preview tab to view your app.\x1b[0m');
-                term.writeln('');
-                term.writeln('\x1b[33mNote:\x1b[0m Terminal input is disabled in Cloud Mode.');
-            }
-        } catch (err: any) {
-            console.error('Cloud Sandbox error:', err);
-            setContainerStatus('error');
-            setStatusMessage(err.message || 'Cloud Sandbox failed');
-
-            if (term) {
-                term.writeln('');
-                term.writeln(`\x1b[1;31m✗ Error:\x1b[0m ${err.message || 'Failed to start cloud sandbox'}`);
-            }
+    const startCloudSandboxFlow = async () => {
+        if (agentLoading || !['idle', 'ready'].includes(containerStatus)) return;
+        setBottomPanel('terminal');
+        terminalRef.current?.writeln('Starting preview with current drafts…');
+        try {
+            const result = await syncCloud(true);
+            setStatusMessage('Cloud preview running');
+            setBottomPanel('preview');
+            terminalRef.current?.writeln('Preview: ' + result.url);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to start cloud sandbox';
+            setContainerStatus(cloud.current ? 'ready' : 'error');
+            setStatusMessage(message);
+            terminalRef.current?.writeln(message);
         }
     };
 
     const stopCloudSandboxFlow = async () => {
-        if (!cloudSandboxId) return;
-
+        if (!cloud.current || agentLoading) return;
         setContainerStatus('stopping');
-
-        const term = terminalRef.current;
-        if (term) {
-            term.writeln('\x1b[90mStopping Cloud Sandbox...\x1b[0m');
-        }
-
         try {
-            await stopCloudSandbox(cloudSandboxId);
-            setCloudSandboxId('');
-            setContainerStatus('idle');
-            setStatusMessage('');
-            setPreviewUrl('');
-            if (term) {
-                term.writeln('\x1b[90mCloud Sandbox stopped.\x1b[0m');
+            await stopCloudSandbox(cloud.current.key);
+            resetCloud();
+            terminalRef.current?.writeln('Cloud workspace stopped.');
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('session expired')) resetCloud();
+            else {
+                setContainerStatus('ready');
+                terminalRef.current?.writeln('Unable to stop sandbox. Please retry.');
             }
-        } catch (err) {
-            setContainerStatus('ready');
-            term?.writeln('Unable to stop the sandbox. Please retry.');
         }
     };
-
-    // ─── Event handlers ──────────────────────────────────────────────
 
     const handleToggleDir = useCallback((path: string) => {
         setExpandedDirs(prev => {
@@ -649,6 +684,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     // ─── Edit & Push handlers ────────────────────────────────────────
 
     const handleToggleEdit = useCallback(() => {
+        if (activeRequest.current) return;
         if (!isEditing) {
             // Enter edit mode
             setEditedContent(fileContent);
@@ -659,6 +695,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             if (selectedFile && modifiedFiles.has(selectedFile.path)) {
                 const confirm = window.confirm('Discard unsaved changes?');
                 if (!confirm) return;
+                invalidateUndo();
                 drafts.current.delete(selectedFile.path);
                 if (!pushed.current.has(selectedFile.path) && selectedFile.file?.id.startsWith('draft:')) {
                     setCreatedFiles(prev => prev.filter(file => file.relativePath !== selectedFile.path));
@@ -679,7 +716,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         const newContent = e.target.value;
         setEditedContent(newContent);
         if (selectedFile) {
-            drafts.current.delete(selectedFile.path);
+            invalidateUndo();
+            if (newContent === fileContent) drafts.current.delete(selectedFile.path);
+            else drafts.current.set(selectedFile.path, newContent);
             if (newContent !== fileContent) {
                 setModifiedFiles(prev => {
                     const next = new Set(prev);
@@ -697,57 +736,52 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     }, [selectedFile, fileContent]);
 
     const handleOpenCommitModal = useCallback(() => {
-        if (!selectedFile) return;
-        const fileName = selectedFile.path.split('/').pop() || selectedFile.name;
-        setCommitMessage(`Update ${fileName}`);
+        if (activeRequest.current || !modifiedFiles.size) return;
+        const path = selectedFile && modifiedFiles.has(selectedFile.path) ? selectedFile.path : [...modifiedFiles][0];
+        setCommitPath(path);
+        setCommitMessage('Update ' + path);
         setCommitError('');
         setCommitSuccess('');
         setShowCommitModal(true);
-    }, [selectedFile]);
+    }, [selectedFile, modifiedFiles]);
 
-    const handleCommit = useCallback(async () => {
-        if (!selectedFile || !commitMessage.trim() || !githubToken.trim()) return;
-
+    const handleCommit = async () => {
+        const content = drafts.current.get(commitPath);
+        if (content === undefined || !modifiedFiles.has(commitPath) || !commitMessage.trim() || !githubToken.trim() || isCommitting) return;
         setIsCommitting(true);
         setCommitError('');
         setCommitSuccess('');
-
         try {
-            const result = await commitToGitHub(
-                importResult.repoInfo.owner,
-                importResult.repoInfo.repo,
-                importResult.repoInfo.branch,
-                selectedFile.path,
-                editedContent,
-                commitMessage.trim(),
-                githubToken.trim()
-            );
-
+            const { owner, repo, branch } = importResult.repoInfo;
+            const result = await commitToGitHub(owner, repo, branch, commitPath, content, commitMessage.trim(), githubToken.trim());
             if (result.success) {
-                // Update the "original" content to match what we just pushed
-                drafts.current.delete(selectedFile.path);
-                pushed.current.set(selectedFile.path, editedContent);
-                agentFileCache.current.set(selectedFile.path, editedContent);
-                setFileContent(editedContent);
-                setModifiedFiles(prev => {
-                    const next = new Set(prev);
-                    next.delete(selectedFile.path);
-                    return next;
-                });
-                setCommitSuccess(`Committed! ${result.commitSha.substring(0, 7)}`);
-                setTimeout(() => {
-                    setShowCommitModal(false);
-                    setCommitSuccess('');
-                }, 2000);
+                invalidateUndo();
+                drafts.current.delete(commitPath);
+                pushed.current.set(commitPath, content);
+                agentFileCache.current.set(commitPath, content);
+                if (selectedFile?.path === commitPath) setFileContent(content);
+                const remaining = new Set(modifiedFiles);
+                remaining.delete(commitPath);
+                setModifiedFiles(remaining);
+                setCommitSuccess('Committed ' + commitPath + ' · ' + result.commitSha.substring(0, 7));
+                if (remaining.size) {
+                    const next = [...remaining][0];
+                    setCommitPath(next);
+                    setCommitMessage('Update ' + next);
+                } else {
+                    setCommitPath('');
+                    setTimeout(() => setShowCommitModal(false), 1500);
+                }
             }
-        } catch (err: any) {
-            setCommitError(err.message || 'Failed to commit');
+        } catch (err) {
+            setCommitError(err instanceof Error ? err.message : 'Failed to commit');
         } finally {
             setIsCommitting(false);
         }
-    }, [selectedFile, commitMessage, githubToken, editedContent, importResult]);
+    };
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (activeRequest.current) return;
         // Handle Tab key for indentation
         if (e.key === 'Tab') {
             e.preventDefault();
@@ -756,6 +790,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             const end = textarea.selectionEnd;
             const value = textarea.value;
             const newValue = value.substring(0, start) + '  ' + value.substring(end);
+            invalidateUndo();
+            if (selectedFile) drafts.current.set(selectedFile.path, newValue);
             setEditedContent(newValue);
             // Restore cursor position
             setTimeout(() => {
@@ -777,67 +813,114 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // ─── AI Agent handlers ──────────────────────────────────────────
 
-    const buildRepoContext = async (signal: AbortSignal): Promise<AgentRepoContext> => {
-        if (!includeContext || !container) return { fileTree: '', fileContents: '' };
-        const files = [...container.files, ...createdFiles].filter(f => safePath(f.relativePath || f.name));
-        const fileTree = files.map(f => f.relativePath || f.name).join('\n').slice(0, 4000);
-        let fileContents = '';
-        const add = (path: string, content: string) => {
-            fileContents += '\n--- ' + path + ' ---\n' + content.slice(0, 8000);
-        };
-        if (selectedFile && safePath(selectedFile.path) && fileContent !== '__BINARY__') {
-            add(selectedFile.path, isEditing ? editedContent : fileContent);
-        }
-        const important = files.filter(f => {
-            const path = f.relativePath || f.name;
-            return path !== selectedFile?.path && (drafts.current.has(path) || (isTextFile(f.name) && agentInput.includes('@' + path)) ||
-                /(^|\/)(readme\.md|package\.json|tsconfig\.json|index\.html|(vite\.config|main|app|server|index)\.[jt]sx?)$/i.test(path));
-        });
-        const priority = (f: FileMeta) => {
-            const path = f.relativePath || f.name;
-            return agentInput.includes('@' + path) ? 2 : drafts.current.has(path) ? 1 : 0;
-        };
-        important.sort((a, b) => priority(b) - priority(a));
-        for (const f of important.slice(0, 8)) {
-            if (fileContents.length >= 12000) break;
-            const path = f.relativePath || f.name;
-            let text = drafts.current.get(path) ?? agentFileCache.current.get(path);
-            if (text === undefined && !f.id.startsWith('draft:')) {
-                try {
-                    const response = await fetch(getFileDownloadUrl(container.id, f.id), { signal });
-                    if (response.ok) {
-                        text = (await response.text()).slice(0, 8000);
-                        agentFileCache.current.set(path, text);
-                    }
-                } catch { signal.throwIfAborted(); }
-            }
-            if (text) add(path, text);
-        }
-        return { fileTree, fileContents: fileContents.slice(0, 12000) };
-    };
-
     const handleSendAgentMessage = async () => {
         const message = agentInput.trim();
-        if (!message || activeRequest.current || !ready(connection)) return;
+        if (!container || !message || activeRequest.current || !ready(connection) || chatLoading ||
+            containerStatus === 'booting' || containerStatus === 'stopping') return;
         const request = new AbortController();
         activeRequest.current = request;
+        const { signal } = request;
+        const log: string[] = [];
+        const report = (line: string) => {
+            log.push(line);
+            setActivity([...log]);
+            setAgentStatus(line);
+        };
+        const pending = new Map<string, Draft>();
+        const entries = [...container.files, ...createdFiles];
+        const byPath = new Map(entries.map(file => [file.relativePath || file.name, file]));
+        const existing = new Map(drafts.current);
+        const prior = { drafts: existing, files: createdFiles, modified: modifiedFiles, version: version.current };
+        const history: AgentMessage[] = [...agentMessages, { role: 'user', content: message }];
         setAgentInput('');
         setAgentLoading(true);
-        setAgentStatus('Preparing context…');
-        setAgentMessages(prev => [...prev, { role: 'user', content: message }]);
-        try {
-            if (connection.id === 'chrome') {
-                setAgentStatus('Preparing Gemini Nano on this device...');
-                await prepareChrome(request.signal);
+        setAgentMessages(history);
+        setActivity([]);
+        setAgentStatus('Preparing workspace…');
+        let cloudFailure = '';
+        let reply = '';
+        const read = async (path: string) => {
+            const cached = existing.get(path) ?? pushed.current.get(path) ?? agentFileCache.current.get(path);
+            if (cached !== undefined) return cached;
+            const file = byPath.get(path);
+            if (!file || !isTextFile(file.name) || file.size > 1500000) throw new Error('Not a supported source file.');
+            const response = await fetch(getFileDownloadUrl(container.id, file.id), { signal });
+            if (!response.ok) throw new Error('Could not read ' + path);
+            const text = await response.text();
+            if (text.includes('\0')) throw new Error('Binary file.');
+            agentFileCache.current.set(path, text);
+            return text;
+        };
+        const staged = (draft: Draft) => {
+            const { path, content } = draft;
+            const name = path.split('/').pop()!;
+            if (!isTextFile(name)) throw new Error('Unsupported source file type.');
+            if (draft.action === 'create' && !pending.has(path)) {
+                const created = { id: 'draft:' + path, name, relativePath: path, type: 'text/plain', size: content.length, createdAt: Date.now() };
+                setCreatedFiles(prev => [...prev, created]);
             }
-            const context = await buildRepoContext(request.signal);
-            const response = await askAgent(connection, message, context, agentMessages, importResult.repoInfo, request.signal, setAgentStatus);
-            request.signal.throwIfAborted();
-            setAgentMessages(prev => [...prev, { role: 'assistant', content: response.reply, fileChanges: response.fileChanges }]);
+            pending.set(path, draft);
+            drafts.current.set(path, content);
+            setModifiedFiles(prev => new Set(prev).add(path));
+            setSelectedFile(prev => prev?.path === path ? { ...prev } : prev);
+        };
+        try {
+            if (connection.id === 'chrome') await prepareChrome(signal);
+            const result = await runTask({
+                ...modelProfile(connection), settings, signal, message,
+                repo: importResult.repoInfo.owner + '/' + importResult.repoInfo.repo + '@' + importResult.repoInfo.branch,
+                current: selectedFile?.path, paths: [...byPath.keys()], history: agentMessages,
+                load: read, staged, report,
+                request: step => requestStep(connection, step, signal, setAgentStatus),
+                check: async (command, dir) => {
+                    if (cloudFailure) throw new Error(cloudFailure);
+                    terminalRef.current?.writeln('$ ' + command + ' in ' + (dir || '.'));
+                    try {
+                        const result = await syncCloud(false, signal, command, dir);
+                        terminalRef.current?.writeln((result.output || '').replace(/\n/g, '\r\n'));
+                        if (result.exitCode !== 0 && result.output) report(result.output.slice(-1800));
+                        return { exitCode: result.exitCode ?? 1, output: result.output || '' };
+                    } catch (error) {
+                        signal.throwIfAborted();
+                        cloudFailure = error instanceof Error ? error.message : 'Cloud checks unavailable.';
+                        if (!cloud.current) resetCloud();
+                        return { exitCode: 1, output: cloudFailure };
+                    }
+                },
+            });
+            reply = result.reply;
+            if (pending.size && settings.checks && !cloudFailure) {
+                const preview = entries.some(file => /(^|\/)package\.json$/.test(file.relativePath || file.name));
+                report(preview ? 'Updating cloud preview…' : 'Synchronizing drafts…');
+                try {
+                    const result = await syncCloud(preview, signal);
+                    if (result.url) {
+                        setBottomPanel('preview');
+                        report('Cloud preview updated');
+                    }
+                } catch (error) {
+                    signal.throwIfAborted();
+                    cloudFailure = error instanceof Error ? error.message : 'Preview unavailable.';
+                    if (!cloud.current) resetCloud();
+                }
+            }
         } catch (error) {
-            const content = request.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Request failed.';
-            setAgentMessages(prev => [...prev, { role: 'system', content }]);
+            reply = signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Request failed.';
+            if (!cloud.current) resetCloud();
         } finally {
+            if (pending.size) {
+                undoPoint.current = prior;
+                setUndoAvailable(true);
+                reply += '\n\n' + pending.size + ' file(s) edited in your IDE. Review before pushing.';
+                if (!settings.checks) reply += ' Cloud sync is off.';
+            }
+            if (cloudFailure) reply += '\nCloud: ' + cloudFailure;
+            const complete: AgentMessage[] = [...history, {
+                role: 'assistant', content: reply, activity: log,
+                fileChanges: [...pending.values()],
+            }];
+            setAgentMessages(complete);
+            if (rememberChat) persistChat(complete);
             activeRequest.current = null;
             setAgentLoading(false);
         }
@@ -846,26 +929,33 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     useEffect(() => {
         const chat = agentChatRef.current;
         if (chat) chat.scrollTop = chat.scrollHeight;
-    }, [agentMessages, agentLoading]);
+    }, [agentMessages, agentLoading, activity]);
 
-    const handleApplyFileChange = (fc: AgentFileChange) => {
-        if (!container || !safePath(fc.path)) return;
-        const name = fc.path.split('/').pop()!;
-        let file = [...container.files, ...createdFiles].find(f => (f.relativePath || f.name) === fc.path);
-        if (file && !isTextFile(name) && !file.id.startsWith('draft:')) {
-            window.alert('This file type cannot be edited here.');
-            return;
+    const openDraft = (fc: AgentFileChange) => {
+        const file = [...(container?.files || []), ...createdFiles].find(f => (f.relativePath || f.name) === fc.path);
+        if (!file) return;
+        handleSelectFile({ name: fc.path.split('/').pop()!, path: fc.path, file, children: [], isDir: false });
+        if (window.innerWidth < 768) setShowAgentPanel(false);
+    };
+
+    const undoTask = async () => {
+        const prior = undoPoint.current;
+        if (!prior || agentLoading || prior.version !== version.current) return;
+        drafts.current = prior.drafts;
+        setModifiedFiles(prior.modified);
+        setCreatedFiles(prior.files);
+        setSelectedFile(prev => {
+            if (prev?.file?.id.startsWith('draft:') && !prior.files.includes(prev.file)) return null;
+            return prev ? { ...prev } : null;
+        });
+        invalidateUndo();
+        const reverted: AgentMessage[] = [...agentMessages, { role: 'assistant', content: 'Last task edits undone. Read current files again before editing.' }];
+        setAgentMessages(reverted);
+        if (rememberChat) persistChat(reverted);
+        if (cloud.current) {
+            try { await syncCloud(false); }
+            catch { setMemoryError('Restored local drafts. Restart the preview to sync.'); }
         }
-        if (modifiedFiles.has(fc.path) && !window.confirm('Replace your unsaved draft for ' + fc.path + '?')) return;
-        if (selectedFile && isEditing && modifiedFiles.has(selectedFile.path)) drafts.current.set(selectedFile.path, editedContent);
-        if (!file) {
-            const created = { id: 'draft:' + fc.path, name, relativePath: fc.path, type: 'text/plain', size: fc.content.length, createdAt: Date.now() };
-            setCreatedFiles(prev => [...prev, created]);
-            file = created;
-        }
-        drafts.current.set(fc.path, fc.content);
-        setSelectedFile({ name, path: fc.path, file, children: [], isDir: false });
-        setModifiedFiles(prev => new Set(prev).add(fc.path));
     };
 
     const handleCopyUrl = useCallback(() => {
@@ -1054,9 +1144,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </span>
                         )}
 
+                        {containerStatus === 'ready' && !previewUrl && <button disabled={agentLoading} onClick={startCloudSandboxFlow}
+                            className="text-xs text-emerald-300">Start preview</button>}
                         {containerStatus === 'idle' ? (
                             <button
-                                onClick={startCloudSandboxFlow}
+                                disabled={agentLoading} onClick={startCloudSandboxFlow}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium"
                                 title="Run project in cloud"
                             >
@@ -1073,7 +1165,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </button>
                         ) : (
                             <button
-                                disabled={containerStatus === 'booting' || containerStatus === 'stopping'}
+                                disabled={agentLoading || containerStatus === 'booting' || containerStatus === 'stopping'}
                                 onClick={stopCloudSandboxFlow}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
                                 title="Stop Cloud Sandbox"
@@ -1086,7 +1178,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         {/* Commit & Push button */}
                         {modifiedFiles.size > 0 && (
                             <button
-                                onClick={handleOpenCommitModal}
+                                disabled={agentLoading} onClick={handleOpenCommitModal}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors font-medium animate-pulse hover:animate-none"
                                 title="Commit & push changes to GitHub"
                             >
@@ -1241,7 +1333,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                             {/* Commit button for modified file */}
                                             {isEditing && modifiedFiles.has(selectedFile.path) && (
                                                 <button
-                                                    onClick={handleOpenCommitModal}
+                                                    disabled={agentLoading} onClick={handleOpenCommitModal}
                                                     className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600/20 text-green-400 rounded border border-green-500/30 hover:bg-green-600/30 transition-colors"
                                                     title="Commit & push this file (Ctrl+S)"
                                                 >
@@ -1297,6 +1389,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                 {/* Textarea editor */}
                                                 <textarea
                                                     ref={editorRef}
+                                                    readOnly={agentLoading}
                                                     value={editedContent}
                                                     onChange={handleEditorChange}
                                                     onKeyDown={handleKeyDown}
@@ -1346,7 +1439,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <p className="text-sm mb-4">Select a file from the explorer to view its contents</p>
                                     {hasPackageJson && containerStatus === 'idle' && (
                                         <button
-                                            onClick={startCloudSandboxFlow}
+                                            disabled={agentLoading} onClick={startCloudSandboxFlow}
                                             className="flex items-center gap-2 px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium text-sm mt-2"
                                         >
                                             <Play className="h-4 w-4" />
@@ -1473,7 +1566,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                             {hasPackageJson && (
                                                                 <div className="flex flex-col items-center gap-3 w-full max-w-[200px]">
                                                                     <button
-                                                                        onClick={startCloudSandboxFlow}
+                                                                        disabled={agentLoading} onClick={startCloudSandboxFlow}
                                                                         className="flex justify-center items-center gap-1.5 w-full py-2 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors text-xs font-medium"
                                                                     >
                                                                         <Play className="h-3.5 w-3.5" />
@@ -1560,8 +1653,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </div>
 
                             <AgentConnections
-                                value={connection} busy={agentLoading} context={includeContext}
-                                setContext={enabled => { setIncludeContext(enabled); setAgentMessages([]); }}
+                                value={connection} busy={agentLoading} context={settings.context}
+                                setContext={enabled => { setSettings(prev => ({ ...prev, context: enabled })); setAgentMessages([]); }}
                                 onChange={next => {
                                     if (next.id !== connection.id || next.model !== connection.model ||
                                         next.key !== connection.key || next.accountId !== connection.accountId ||
@@ -1569,6 +1662,15 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     setConnection(next);
                                 }}
                             />
+
+                            <TaskControls value={settings} update={setSettings} busy={agentLoading || chatLoading}
+                                connection={connection} remember={rememberChat} onRemember={enabled => {
+                                    setRememberChat(enabled);
+                                    persistChat(enabled ? agentMessages : undefined);
+                                }} />
+                            {memoryError && <p className="text-xs px-3 text-amber-300">{memoryError}</p>}
+                            {undoAvailable && !agentLoading && <button onClick={undoTask}
+                                className="px-3 py-2 text-xs bg-amber-500/10 text-amber-300">Undo last task edits</button>}
 
                             {/* Chat Messages */}
                             <div ref={agentChatRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3">
@@ -1579,7 +1681,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         </div>
                                         <p className="text-base font-medium text-zinc-300 mb-2">Kabada Agent</p>
                                         <p className="text-sm text-zinc-500 max-w-xs">
-                                            Choose a provider above. Mention @src/file.ts to prioritize a file. Review edits before pushing. Switching providers or context clears chat.
+                                            {!settings.context ? 'Context is off. No files or tools will be shared.' : settings.mode === 'agent'
+                                                ? 'Describe a change. I’ll search the repo and edit drafts. Review before pushing. Mention @src/file.ts to start there.'
+                                                : settings.mode === 'plan' ? 'I’ll inspect the code and propose a plan without editing files.' : 'Ask a question about the code. Files are read-only.'}
                                         </p>
                                     </div>
                                 )}
@@ -1590,6 +1694,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                             : 'bg-zinc-800/60 text-zinc-300 border border-zinc-700/50'
                                             }`}>
                                             <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+                                            {!!msg.activity?.length && <details className="text-xs text-zinc-400 mt-2">
+                                                <summary className="cursor-pointer">Activity · {msg.activity.length} events</summary>
+                                                <pre className="whitespace-pre-wrap break-all max-h-52 overflow-auto">{msg.activity.join('\n')}</pre>
+                                            </details>}
                                             {/* File Changes Cards */}
                                             {msg.fileChanges && msg.fileChanges.length > 0 && (
                                                 <div className="mt-2 space-y-2">
@@ -1608,16 +1716,14 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                                     </span>
                                                                 </div>
                                                                 <button
-                                                                    onClick={() => handleApplyFileChange(fc)}
+                                                                    disabled={agentLoading} onClick={() => openDraft(fc)}
                                                                     className="flex items-center gap-1 px-2 py-0.5 text-[11px] bg-purple-600/20 text-purple-300 rounded border border-purple-500/30 hover:bg-purple-600/30 transition-colors"
                                                                 >
                                                                     <Check className="h-3 w-3" />
-                                                                    Apply
+                                                                    Open
                                                                 </button>
                                                             </div>
-                                                            <pre className="text-[11px] text-zinc-500 px-3 py-2 max-h-32 overflow-auto font-mono leading-tight">
-                                                                {fc.content}
-                                                            </pre>
+                                                            <ChangePreview file={fc} />
                                                         </div>
                                                     ))}
                                                 </div>
@@ -1625,41 +1731,43 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         </div>
                                     </div>
                                 ))}
-                                {agentLoading && (
-                                    <div className="flex justify-start">
-                                        <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-xl px-3 py-2 text-sm flex items-center gap-2 text-zinc-400">
-                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                            {agentStatus}
-                                            <button className="text-purple-300" onClick={() => activeRequest.current?.abort()}>Stop</button>
-                                        </div>
+                                {agentLoading && <div className="rounded-lg border border-zinc-700 bg-zinc-950/60 p-3 text-xs text-zinc-400 space-y-2" role="status">
+                                    {activity.slice(-5,-1).map((line,i) => <p key={i} className="truncate">{line}</p>)}
+                                    <div className="flex items-center gap-2 text-purple-300">
+                                        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                                        <span className="truncate flex-1">{agentStatus}</span>
                                     </div>
-                                )}
+                                </div>}
                             </div>
 
                             {/* Chat Input with Model Switcher */}
                             <div className="flex flex-col border-t border-zinc-800 bg-zinc-900/50">
                                 <div className="flex items-center gap-2 px-3 py-3">
-                                    <button title="Clear conversation" disabled={agentLoading} className="text-zinc-400 hover:text-white" onClick={() => setAgentMessages([])}>
+                                    {agentLoading && <button onClick={() => activeRequest.current?.abort()}
+                                        className="px-2 py-2 text-xs rounded-lg bg-red-500/20 text-red-300">Stop</button>}
+                                    <button title="Clear conversation" disabled={agentLoading} className="text-zinc-400 hover:text-white" onClick={() => { setAgentMessages([]); if (rememberChat) persistChat([]); }}>
                                         <Trash2 size={15} />
                                     </button>
-                                    <input
-                                        type="text"
+                                    <textarea
+                                        rows={Math.min(5, Math.max(2, agentInput.split('\n').length))}
+                                        aria-label="Message the agent"
                                         value={agentInput}
                                         onChange={(e) => setAgentInput(e.target.value)}
                                         onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && !e.shiftKey && agentInput.trim() && !agentLoading) {
+                                            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && agentInput.trim() && !agentLoading) {
                                                 e.preventDefault();
                                                 handleSendAgentMessage();
                                             }
                                         }}
-                                        className="min-w-0 flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-colors"
-                                        maxLength={12000}
+                                        className="min-w-0 flex-1 resize-none bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-colors"
+                                        maxLength={48000}
                                         placeholder={ready(connection) ? "Ask the agent anything..." : "Connect a provider above"}
-                                        disabled={agentLoading}
+                                        disabled={agentLoading || chatLoading}
                                     />
                                     <button
+                                        aria-label="Send message"
                                         onClick={handleSendAgentMessage}
-                                        disabled={!ready(connection) || !agentInput.trim() || agentLoading}
+                                        disabled={!ready(connection) || !agentInput.trim() || agentLoading || chatLoading || ['booting','stopping'].includes(containerStatus)}
                                         className="p-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                                     >
                                         <Send className="h-4 w-4" />
@@ -1674,8 +1782,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             {/* ─── Commit Modal ──────────────────────────────────────── */}
             {
                 showCommitModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                        <div className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+                        <div className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[92dvh] overflow-y-auto">
                             {/* Modal Header */}
                             <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
                                 <div className="flex items-center gap-2">
@@ -1683,7 +1791,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <h3 className="text-lg font-semibold text-white">Commit & Push</h3>
                                 </div>
                                 <button
-                                    onClick={() => setShowCommitModal(false)}
+                                    disabled={isCommitting} onClick={() => setShowCommitModal(false)}
                                     className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
                                 >
                                     <X className="h-5 w-5" />
@@ -1701,11 +1809,21 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <span className="text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded text-xs">{repoInfo.branch}</span>
                                 </div>
 
-                                {/* File being committed */}
-                                <div className="flex items-center gap-2 text-sm text-zinc-300">
-                                    <FileText className="h-4 w-4 text-zinc-500" />
-                                    <span className="font-mono text-xs bg-zinc-800 px-2 py-1 rounded">{selectedFile?.path}</span>
-                                </div>
+                                {commitPath && <label className="block text-xs text-zinc-300">
+                                    Push one draft · {modifiedFiles.size} remaining
+                                    <select className="w-full mt-1 bg-zinc-800 border border-zinc-700 rounded p-2"
+                                        value={commitPath} disabled={isCommitting} onChange={event => {
+                                            setCommitPath(event.target.value);
+                                            setCommitMessage('Update ' + event.target.value);
+                                            setCommitError('');
+                                        }}>
+                                        {[...modifiedFiles].map(path => <option key={path}>{path}</option>)}
+                                    </select>
+                                    <details className="mt-2">
+                                        <summary className="cursor-pointer">Review full file being pushed</summary>
+                                        <pre className="mt-2 overflow-auto max-h-52 text-zinc-400">{drafts.current.get(commitPath)}</pre>
+                                    </details>
+                                </label>}
 
                                 {/* Commit Message */}
                                 <div>
@@ -1737,7 +1855,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
                                     />
                                     <p className="text-[11px] text-zinc-600 mt-1">
-                                        Needs <span className="text-amber-500/70">repo</span> scope. Token stays in your browser, never stored.
+                                        Needs <span className="text-amber-500/70">repo</span> scope. Sent through the Kabada backend only for your push.
                                         <a
                                             href="https://github.com/settings/tokens/new?scopes=repo&description=Kabada%20IDE"
                                             target="_blank"
@@ -1777,7 +1895,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                 </button>
                                 <button
                                     onClick={handleCommit}
-                                    disabled={isCommitting || !commitMessage.trim() || !githubToken.trim()}
+                                    disabled={!commitPath || isCommitting || !commitMessage.trim() || !githubToken.trim()}
                                     className="flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     {isCommitting ? (

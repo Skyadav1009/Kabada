@@ -43,6 +43,10 @@ app.use(cors({
   credentials: true,
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
+// Repository context and draft batches can exceed Express's 100 KB default.
+app.use('/api/agent', express.json({ limit: '3mb' }));
+app.use('/api/sandbox', express.json({ limit: '6mb' }));
+app.use('/api/github/commit', express.json({ limit: '6mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
