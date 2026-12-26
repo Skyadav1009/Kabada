@@ -1,7 +1,10 @@
+import { restoreConnection } from '../services/savedConnections';
+import AgentConnections from './AgentConnections';
+import { newConnection, ready, type Connection } from '../services/agentCatalog';
+import { askAgent, prepareChrome, safePath } from '../services/agent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, AgentRepoContext, AVAILABLE_AGENTS } from '../types';
-import { getContainerById, getFileDownloadUrl, commitToGitHub, sendAgentMessage, saveGitHubContainer, deleteContainer } from '../services/storageService';
-import { WebContainer, FileSystemTree } from '@webcontainer/api';
+import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, AgentRepoContext } from '../types';
+import { getContainerById, getFileDownloadUrl, commitToGitHub, saveGitHubContainer, deleteContainer, startCloudSandbox, stopCloudSandbox } from '../services/storageService';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -12,7 +15,7 @@ import {
     Share2, Play, Square, Terminal, Eye, GripHorizontal,
     RefreshCw, Loader2, AlertCircle, Edit3, Save, GitCommit,
     Key, MessageSquare, Bot, Send, Sparkles, FileEdit, FilePlus,
-    ChevronsUpDown, Zap, Trash2, Lock, Settings
+    Zap, Trash2, Lock, Settings
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -31,7 +34,7 @@ interface GitHubSandboxProps {
 }
 
 type BottomPanelTab = 'terminal' | 'preview';
-type ContainerStatus = 'idle' | 'booting' | 'mounting' | 'installing' | 'running' | 'error' | 'ready';
+type ContainerStatus = 'idle' | 'booting' | 'stopping' | 'error' | 'ready';
 
 // ─── Helper functions ────────────────────────────────────────────────
 
@@ -198,65 +201,6 @@ function highlightCode(code: string, language: string): string {
     return escaped;
 }
 
-// ─── Convert repo files to WebContainer file system tree ─────────────
-
-async function buildWebContainerTree(
-    files: FileMeta[],
-    containerId: string,
-    getDownloadUrl: (containerId: string, fileId: string) => string
-): Promise<FileSystemTree> {
-    const tree: FileSystemTree = {};
-
-    // Fetch all text file contents in parallel
-    const textFiles = files.filter(f => isTextFile(f.relativePath || f.name));
-    const contentPromises = textFiles.map(async (file) => {
-        try {
-            const url = getDownloadUrl(containerId, file.id);
-            const response = await fetch(url);
-            if (!response.ok) return { file, content: '' };
-            const text = await response.text();
-            return { file, content: text };
-        } catch {
-            return { file, content: '' };
-        }
-    });
-
-    const results = await Promise.all(contentPromises);
-    const contentMap = new Map<string, string>();
-    for (const { file, content } of results) {
-        contentMap.set(file.id, content);
-    }
-
-    for (const file of files) {
-        const fullPath = file.relativePath || file.name;
-        const parts = fullPath.split('/').filter(Boolean);
-
-        let current: any = tree;
-        for (let i = 0; i < parts.length - 1; i++) {
-            const dirName = parts[i];
-            if (!current[dirName]) {
-                current[dirName] = { directory: {} };
-            }
-            current = current[dirName].directory;
-        }
-
-        const fileName = parts[parts.length - 1];
-        const content = contentMap.get(file.id);
-        if (content !== undefined) {
-            current[fileName] = {
-                file: { contents: content }
-            };
-        } else {
-            // Binary files — write empty placeholder
-            current[fileName] = {
-                file: { contents: '' }
-            };
-        }
-    }
-
-    return tree;
-}
-
 // ─── TreeItem Component ──────────────────────────────────────────────
 
 const TreeItem: React.FC<{
@@ -336,7 +280,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [fileLoading, setFileLoading] = useState(false);
     const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
     const [copied, setCopied] = useState(false);
-    const [showSidebar, setShowSidebar] = useState(true);
+    const [showSidebar, setShowSidebar] = useState(false);
     const [error, setError] = useState<string>('');
 
     // Edit & Push state
@@ -355,10 +299,23 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [agentMessages, setAgentMessages] = useState<AgentMessage[]>([]);
     const [agentInput, setAgentInput] = useState('');
     const [agentLoading, setAgentLoading] = useState(false);
-    const [selectedAgent, setSelectedAgent] = useState(AVAILABLE_AGENTS[0].id);
-    const [showAgentPicker, setShowAgentPicker] = useState(false);
+    const [connection, setConnection] = useState<Connection>(() => ({ ...newConnection('shared'), restoring: true }));
+    useEffect(() => {
+        let cancelled = false;
+        restoreConnection().catch(() => undefined).then(saved => {
+            if (!cancelled) setConnection({ ...(saved ?? newConnection('shared')), restoring: false });
+        });
+        return () => { cancelled = true; };
+    }, []);
+    const [includeContext, setIncludeContext] = useState(true);
+    const [agentStatus, setAgentStatus] = useState('');
+    const activeRequest = useRef<AbortController | null>(null);
+    const drafts = useRef(new Map<string, string>());
+    const pushed = useRef(new Map<string, string>());
+    const [createdFiles, setCreatedFiles] = useState<FileMeta[]>([]);
+    useEffect(() => () => activeRequest.current?.abort(), []);
     const agentChatRef = useRef<HTMLDivElement | null>(null);
-    const agentInputRef = useRef<HTMLInputElement | null>(null);
+
     const agentFileCache = useRef<Map<string, string>>(new Map());
 
     // Bottom panel state
@@ -368,12 +325,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // Right Agent panel state
     const [showAgentPanel, setShowAgentPanel] = useState(false);
-    const [agentPanelWidth, setAgentPanelWidth] = useState(380); // pixels
+    const agentPanelWidth = 380;
 
-    // Common Runner state
-    const [runMode, setRunMode] = useState<'webcontainer' | 'cloud'>('webcontainer');
-
-    // WebContainer state
     const [containerStatus, setContainerStatus] = useState<ContainerStatus>('idle');
     const [statusMessage, setStatusMessage] = useState('');
     const [previewUrl, setPreviewUrl] = useState<string>('');
@@ -381,8 +334,6 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // Cloud Sandbox state
     const [cloudSandboxId, setCloudSandboxId] = useState<string>('');
-    const [isStartingCloud, setIsStartingCloud] = useState(false);
-    const [cloudError, setCloudError] = useState('');
 
     // Save/Delete Container state
     const [showSaveModal, setShowSaveModal] = useState(false);
@@ -396,12 +347,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [deleteError, setDeleteError] = useState('');
 
     // Refs
-    const webContainerRef = useRef<WebContainer | null>(null);
     const terminalRef = useRef<XTerm | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
     const terminalContainerRef = useRef<HTMLDivElement | null>(null);
-    const shellProcessRef = useRef<any>(null);
-    const shellWriterRef = useRef<WritableStreamDefaultWriter | null>(null);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const mainContentRef = useRef<HTMLDivElement | null>(null);
 
@@ -413,7 +361,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             return path === 'package.json' || path.endsWith('/package.json');
         });
         setHasPackageJson(hasPkg);
-    }, [container?.files]);
+    }, [container?.files, createdFiles]);
 
     // Load container data
     useEffect(() => {
@@ -423,7 +371,6 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 if (data) {
                     setContainer(data);
                     const firstLevelDirs = new Set<string>();
-                    let isFullStack = false;
 
                     data.files.forEach(f => {
                         const path = f.relativePath || f.name;
@@ -431,17 +378,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         if (path.includes('/')) {
                             firstLevelDirs.add(firstDir);
                         }
-
-                        // Heuristic for full stack
-                        if (firstDir === 'backend' || firstDir === 'server' || firstDir === 'api') {
-                            isFullStack = true;
-                        }
                     });
-
-                    if (isFullStack) {
-                        setRunMode('cloud');
-                    }
-
                     setExpandedDirs(firstLevelDirs);
                 } else {
                     setError('Failed to load sandbox');
@@ -458,7 +395,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     // Build file tree
     const fileTree = useMemo(() => {
         if (!container?.files) return [];
-        return buildFileTree(container.files);
+        return buildFileTree([...container.files, ...createdFiles]);
     }, [container?.files]);
 
     // Auto-select README if it exists
@@ -482,37 +419,35 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // Fetch file content when a file is selected
     useEffect(() => {
-        if (!selectedFile?.file || !container) return;
-
-        const fetchContent = async () => {
-            setFileLoading(true);
-            setFileContent('');
-
-            const file = selectedFile.file!;
-            if (!isTextFile(selectedFile.name)) {
-                setFileContent('__BINARY__');
-                setFileLoading(false);
-                return;
-            }
-
-            try {
-                const url = getFileDownloadUrl(container.id, file.id);
-                const response = await fetch(url);
+        if (!selectedFile || !container) return;
+        const { path, file } = selectedFile;
+        const draft = drafts.current.get(path);
+        setIsEditing(draft !== undefined);
+        setEditedContent(draft ?? '');
+        setFileContent('');
+        setFileLoading(false);
+        if (pushed.current.has(path)) {
+            setFileContent(pushed.current.get(path)!);
+            return;
+        }
+        if (!file || file.id.startsWith('draft:')) return;
+        if (!isTextFile(selectedFile.name)) {
+            setFileContent('__BINARY__');
+            return;
+        }
+        let cancelled = false;
+        setFileLoading(true);
+        fetch(getFileDownloadUrl(container.id, file.id))
+            .then(response => {
                 if (!response.ok) throw new Error('Failed to fetch');
-                const text = await response.text();
-                if (text.length > 100 * 1024) {
-                    setFileContent(text.substring(0, 100 * 1024) + '\n\n... (file truncated at 100KB)');
-                } else {
-                    setFileContent(text);
-                }
-            } catch (err) {
-                setFileContent('// Error loading file content');
-            } finally {
-                setFileLoading(false);
-            }
-        };
-
-        fetchContent();
+                return response.text();
+            })
+            .then(text => {
+                if (!cancelled) setFileContent(text.length > 102400 ? text.slice(0, 102400) + '\n\n... (file truncated at 100KB)' : text);
+            })
+            .catch(() => { if (!cancelled) setFileContent('// Error loading file content'); })
+            .finally(() => { if (!cancelled) setFileLoading(false); });
+        return () => { cancelled = true; };
     }, [selectedFile, container]);
 
     // ─── Terminal setup ──────────────────────────────────────────────
@@ -566,10 +501,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         terminalRef.current = term;
         fitAddonRef.current = fitAddon;
 
-        // If WebContainer is already running, connect the shell
-        if (webContainerRef.current && !shellProcessRef.current) {
-            startShell(webContainerRef.current, term);
-        } else if (containerStatus === 'idle') {
+        if (containerStatus === 'idle') {
             // Show welcome message
             term.writeln('\x1b[1;33m  ╔═══════════════════════════════════════╗\x1b[0m');
             term.writeln('\x1b[1;33m  ║\x1b[0m   \x1b[1;37mKabada Sandbox Terminal\x1b[0m              \x1b[1;33m║\x1b[0m');
@@ -606,156 +538,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     // Cleanup on unmount
     useEffect(() => {
         return () => {
-            shellProcessRef.current?.kill();
             terminalRef.current?.dispose();
-            webContainerRef.current?.teardown();
         };
     }, []);
-
-    // ─── WebContainer functions ──────────────────────────────────────
-
-    const startShell = async (wc: WebContainer, term: XTerm) => {
-        try {
-            const shellProcess = await wc.spawn('jsh', {
-                terminal: {
-                    cols: term.cols,
-                    rows: term.rows,
-                },
-            });
-
-            shellProcess.output.pipeTo(
-                new WritableStream({
-                    write(data) {
-                        term.write(data);
-                    },
-                })
-            );
-
-            const writer = shellProcess.input.getWriter();
-            shellWriterRef.current = writer;
-
-            term.onData((data) => {
-                writer.write(data);
-            });
-
-            term.onResize(({ cols, rows }) => {
-                shellProcess.resize({ cols, rows });
-            });
-
-            shellProcessRef.current = shellProcess;
-        } catch (err) {
-            term.writeln('\x1b[31mFailed to start shell\x1b[0m');
-        }
-    };
-
-    const bootWebContainer = async () => {
-        if (!container?.files || containerStatus !== 'idle') return;
-
-        // Open terminal panel
-        setBottomPanel('terminal');
-        setContainerStatus('booting');
-        setStatusMessage('Booting WebContainer...');
-
-        try {
-            // Wait for terminal to be ready
-            await new Promise(resolve => setTimeout(resolve, 300));
-
-            const term = terminalRef.current;
-            if (term) {
-                term.clear();
-                term.writeln('\x1b[1;33m⚡ Booting WebContainer...\x1b[0m');
-                term.writeln('');
-            }
-
-            // Boot WebContainer
-            const wc = await WebContainer.boot({ coep: 'credentialless' });
-            webContainerRef.current = wc;
-
-            setContainerStatus('mounting');
-            setStatusMessage('Mounting files...');
-            if (term) {
-                term.writeln('\x1b[32m✓\x1b[0m WebContainer booted');
-                term.writeln('\x1b[1;33m📁 Mounting repository files...\x1b[0m');
-            }
-
-            // Build file tree and mount
-            const fsTree = await buildWebContainerTree(
-                container.files,
-                container.id,
-                getFileDownloadUrl
-            );
-            await wc.mount(fsTree);
-
-            if (term) {
-                term.writeln(`\x1b[32m✓\x1b[0m Mounted ${container.files.length} files`);
-                term.writeln('');
-            }
-
-            // Listen for server-ready events
-            wc.on('server-ready', (port, url) => {
-                setPreviewUrl(url);
-                setContainerStatus('ready');
-                setStatusMessage(`Server running on port ${port}`);
-                if (terminalRef.current) {
-                    terminalRef.current.writeln('');
-                    terminalRef.current.writeln(`\x1b[1;32m🚀 Server ready at ${url}\x1b[0m`);
-                    terminalRef.current.writeln('\x1b[90m   Switch to the Preview tab to see the output.\x1b[0m');
-                    terminalRef.current.writeln('');
-                }
-            });
-
-            // Start interactive shell
-            if (term) {
-                await startShell(wc, term);
-            }
-
-            // Auto-run npm install & dev if package.json exists
-            if (hasPackageJson && shellWriterRef.current) {
-                setContainerStatus('installing');
-                setStatusMessage('Running npm install...');
-                // Give the shell a moment to initialize
-                await new Promise(resolve => setTimeout(resolve, 500));
-                // Set HOST=0.0.0.0 so Vite/webpack dev server binds to all interfaces
-                shellWriterRef.current.write('export HOST=0.0.0.0 && npm install && npm run dev -- --host 0.0.0.0\n');
-                setContainerStatus('running');
-                setStatusMessage('Installing dependencies...');
-            } else {
-                setContainerStatus('ready');
-                setStatusMessage('Ready — type commands in the terminal');
-            }
-
-        } catch (err: any) {
-            console.error('WebContainer error:', err);
-            setContainerStatus('error');
-            const msg = err?.message || 'Unknown error';
-            setStatusMessage(`Error: ${msg}`);
-            if (terminalRef.current) {
-                terminalRef.current.writeln('');
-                terminalRef.current.writeln(`\x1b[1;31m✗ Error: ${msg}\x1b[0m`);
-                if (msg.includes('SharedArrayBuffer')) {
-                    terminalRef.current.writeln('\x1b[90m  Cross-Origin Isolation headers are required.\x1b[0m');
-                    terminalRef.current.writeln('\x1b[90m  Make sure COOP/COEP headers are set.\x1b[0m');
-                }
-            }
-        }
-    };
-
-    const stopWebContainer = () => {
-        shellProcessRef.current?.kill();
-        shellProcessRef.current = null;
-        shellWriterRef.current = null;
-        webContainerRef.current?.teardown();
-        webContainerRef.current = null;
-        setContainerStatus('idle');
-        setStatusMessage('');
-        setPreviewUrl('');
-        if (terminalRef.current) {
-            terminalRef.current.clear();
-            terminalRef.current.writeln('\x1b[90mWebContainer stopped.\x1b[0m');
-            terminalRef.current.writeln('');
-            terminalRef.current.writeln('\x1b[90mClick \x1b[1;32m▶ Run\x1b[0m\x1b[90m to restart.\x1b[0m');
-        }
-    };
 
     // ─── Cloud Sandbox (E2B) flow ────────────────────────────────────
 
@@ -765,8 +550,6 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         setBottomPanel('terminal');
         setContainerStatus('booting');
         setStatusMessage('Starting Cloud Sandbox...');
-        setIsStartingCloud(true);
-        setCloudError('');
 
         const term = terminalRef.current;
         if (term) {
@@ -777,8 +560,6 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
 
         try {
-            const { startCloudSandbox } = await import('../services/storageService');
-
             if (term) {
                 term.writeln('\x1b[36m↳\x1b[0m Cloning repository and installing dependencies (this may take 1-2 mins)...');
             }
@@ -802,24 +583,19 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         } catch (err: any) {
             console.error('Cloud Sandbox error:', err);
             setContainerStatus('error');
-            setCloudError(err.message || 'Failed to start cloud sandbox');
-            setStatusMessage('Cloud Sandbox Failed');
+            setStatusMessage(err.message || 'Cloud Sandbox failed');
 
             if (term) {
                 term.writeln('');
                 term.writeln(`\x1b[1;31m✗ Error:\x1b[0m ${err.message || 'Failed to start cloud sandbox'}`);
             }
-        } finally {
-            setIsStartingCloud(false);
         }
     };
 
     const stopCloudSandboxFlow = async () => {
         if (!cloudSandboxId) return;
 
-        setContainerStatus('idle');
-        setStatusMessage('');
-        setPreviewUrl('');
+        setContainerStatus('stopping');
 
         const term = terminalRef.current;
         if (term) {
@@ -827,14 +603,17 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
 
         try {
-            const { stopCloudSandbox } = await import('../services/storageService');
             await stopCloudSandbox(cloudSandboxId);
             setCloudSandboxId('');
+            setContainerStatus('idle');
+            setStatusMessage('');
+            setPreviewUrl('');
             if (term) {
                 term.writeln('\x1b[90mCloud Sandbox stopped.\x1b[0m');
             }
         } catch (err) {
-            console.error('Failed to stop cloud sandbox cleanly', err);
+            setContainerStatus('ready');
+            term?.writeln('Unable to stop the sandbox. Please retry.');
         }
     };
 
@@ -853,17 +632,19 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     }, []);
 
     const handleSelectFile = useCallback((node: TreeNode) => {
-        // If we're editing and have unsaved changes, confirm before switching
+        if (node.path === selectedFile?.path) {
+            setShowSidebar(false);
+            return;
+        }
         if (isEditing && selectedFile && modifiedFiles.has(selectedFile.path)) {
-            const confirm = window.confirm('You have unsaved changes. Switch file anyway?');
-            if (!confirm) return;
+            drafts.current.set(selectedFile.path, editedContent);
         }
         setIsEditing(false);
         setSelectedFile(node);
         if (window.innerWidth < 768) {
             setShowSidebar(false);
         }
-    }, [isEditing, selectedFile, modifiedFiles]);
+    }, [isEditing, selectedFile, modifiedFiles, editedContent]);
 
     // ─── Edit & Push handlers ────────────────────────────────────────
 
@@ -878,6 +659,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             if (selectedFile && modifiedFiles.has(selectedFile.path)) {
                 const confirm = window.confirm('Discard unsaved changes?');
                 if (!confirm) return;
+                drafts.current.delete(selectedFile.path);
+                if (!pushed.current.has(selectedFile.path) && selectedFile.file?.id.startsWith('draft:')) {
+                    setCreatedFiles(prev => prev.filter(file => file.relativePath !== selectedFile.path));
+                    setSelectedFile(null);
+                }
                 // Revert: remove from modified set
                 setModifiedFiles(prev => {
                     const next = new Set(prev);
@@ -893,6 +679,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         const newContent = e.target.value;
         setEditedContent(newContent);
         if (selectedFile) {
+            drafts.current.delete(selectedFile.path);
             if (newContent !== fileContent) {
                 setModifiedFiles(prev => {
                     const next = new Set(prev);
@@ -938,6 +725,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
             if (result.success) {
                 // Update the "original" content to match what we just pushed
+                drafts.current.delete(selectedFile.path);
+                pushed.current.set(selectedFile.path, editedContent);
+                agentFileCache.current.set(selectedFile.path, editedContent);
                 setFileContent(editedContent);
                 setModifiedFiles(prev => {
                     const next = new Set(prev);
@@ -987,146 +777,96 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     // ─── AI Agent handlers ──────────────────────────────────────────
 
-    const buildRepoContext = useCallback(async (): Promise<AgentRepoContext> => {
-        if (!container) return { fileTree: '', fileContents: '' };
-
-        // Build file tree string (show full paths)
-        const tree = container.files
-            .filter(f => {
-                const path = (f.relativePath || f.originalName).toLowerCase();
-                return !path.includes('node_modules') && !path.includes('.git/');
-            })
-            .map(f => `  ${f.relativePath || f.originalName}`)
-            .join('\n');
-
-        // Key files to fetch and send to the LLM
-        const keyFileNames = [
-            'readme.md', 'readme', 'package.json', 'tsconfig.json',
-            'vite.config.ts', 'vite.config.js', 'next.config.js', 'next.config.ts',
-            '.env.example', 'index.html', 'app.js', 'app.ts',
-            'index.js', 'index.ts', 'main.js', 'main.ts',
-            'server.js', 'server.ts',
-        ];
-
-        const keyFiles = container.files.filter(f => {
-            const name = (f.relativePath || f.originalName).toLowerCase().split('/').pop() || '';
-            const path = (f.relativePath || f.originalName).toLowerCase();
-            return keyFileNames.includes(name) && !path.includes('node_modules');
-        });
-
-        // Fetch actual content for key files (with caching)
+    const buildRepoContext = async (signal: AbortSignal): Promise<AgentRepoContext> => {
+        if (!includeContext || !container) return { fileTree: '', fileContents: '' };
+        const files = [...container.files, ...createdFiles].filter(f => safePath(f.relativePath || f.name));
+        const fileTree = files.map(f => f.relativePath || f.name).join('\n').slice(0, 4000);
         let fileContents = '';
-        const TOKEN_BUDGET = 12000; // ~12K chars of file content to send
-        let usedChars = 0;
-
-        for (const kf of keyFiles.slice(0, 8)) {
-            if (usedChars >= TOKEN_BUDGET) break;
-
-            const filePath = kf.relativePath || kf.originalName;
-            let content = agentFileCache.current.get(filePath);
-
-            if (!content) {
-                try {
-                    const url = getFileDownloadUrl(container.id, kf.id);
-                    const response = await fetch(url);
-                    if (response.ok) {
-                        content = await response.text();
-                        // Cache it
-                        agentFileCache.current.set(filePath, content);
-                    }
-                } catch { /* skip this file */ }
-            }
-
-            if (content) {
-                const truncated = content.substring(0, Math.min(content.length, TOKEN_BUDGET - usedChars));
-                fileContents += `\n━━━ ${filePath} ━━━\n${truncated}\n`;
-                usedChars += truncated.length;
-            }
-        }
-
-        // Always include the currently open file content (most important context)
-        if (selectedFile && fileContent && fileContent !== '__BINARY__') {
-            const alreadyIncluded = keyFiles.some(kf =>
-                (kf.relativePath || kf.originalName) === selectedFile.path
-            );
-            if (!alreadyIncluded) {
-                fileContents += `\n━━━ ${selectedFile.path} (currently open & editing) ━━━\n${fileContent.substring(0, 6000)}\n`;
-            }
-        }
-
-        return { fileTree: tree, fileContents };
-    }, [container, selectedFile, fileContent]);
-
-    const handleSendAgentMessage = useCallback(async () => {
-        if (!agentInput.trim() || agentLoading) return;
-
-        const userMessage = agentInput.trim();
-        setAgentInput('');
-
-        // Add user message
-        const userMsg: AgentMessage = {
-            role: 'user',
-            content: userMessage,
-            timestamp: Date.now(),
+        const add = (path: string, content: string) => {
+            fileContents += '\n--- ' + path + ' ---\n' + content.slice(0, 8000);
         };
-        setAgentMessages(prev => [...prev, userMsg]);
-        setAgentLoading(true);
-
-        // Auto-scroll
-        setTimeout(() => agentChatRef.current?.scrollTo({ top: agentChatRef.current.scrollHeight, behavior: 'smooth' }), 100);
-
-        try {
-            const context = await buildRepoContext();
-            const history = agentMessages.map(m => ({ role: m.role, content: m.content }));
-            const { repoInfo } = importResult;
-
-            const response = await sendAgentMessage(
-                userMessage,
-                context,
-                history,
-                { owner: repoInfo.owner, repo: repoInfo.repo, branch: repoInfo.branch },
-                selectedAgent
-            );
-
-            const assistantMsg: AgentMessage = {
-                role: 'assistant',
-                content: response.reply,
-                fileChanges: response.fileChanges.length > 0 ? response.fileChanges : undefined,
-                timestamp: Date.now(),
-            };
-            setAgentMessages(prev => [...prev, assistantMsg]);
-        } catch (err: any) {
-            const errorMsg: AgentMessage = {
-                role: 'assistant',
-                content: `❌ Error: ${err.message || 'Failed to reach the agent'}`,
-                timestamp: Date.now(),
-            };
-            setAgentMessages(prev => [...prev, errorMsg]);
-        } finally {
-            setAgentLoading(false);
-            setTimeout(() => agentChatRef.current?.scrollTo({ top: agentChatRef.current.scrollHeight, behavior: 'smooth' }), 100);
+        if (selectedFile && safePath(selectedFile.path) && fileContent !== '__BINARY__') {
+            add(selectedFile.path, isEditing ? editedContent : fileContent);
         }
-    }, [agentInput, agentLoading, agentMessages, buildRepoContext, importResult, selectedAgent]);
-
-    const handleApplyFileChange = useCallback((fc: AgentFileChange) => {
-        // Find the file in the tree and select it, then apply content
-        const matchingNode = fileTree.find(n => n.type === 'file' && n.path === fc.path);
-        if (matchingNode) {
-            setSelectedFile(matchingNode);
-        }
-
-        // Set the file content and enter edit mode
-        setFileContent(fc.content);
-        setEditedContent(fc.content);
-        setIsEditing(true);
-
-        // Mark as modified so user can commit & push
-        setModifiedFiles(prev => {
-            const next = new Set(prev);
-            next.add(fc.path);
-            return next;
+        const important = files.filter(f => {
+            const path = f.relativePath || f.name;
+            return path !== selectedFile?.path && (drafts.current.has(path) || (isTextFile(f.name) && agentInput.includes('@' + path)) ||
+                /(^|\/)(readme\.md|package\.json|tsconfig\.json|index\.html|(vite\.config|main|app|server|index)\.[jt]sx?)$/i.test(path));
         });
-    }, [fileTree]);
+        const priority = (f: FileMeta) => {
+            const path = f.relativePath || f.name;
+            return agentInput.includes('@' + path) ? 2 : drafts.current.has(path) ? 1 : 0;
+        };
+        important.sort((a, b) => priority(b) - priority(a));
+        for (const f of important.slice(0, 8)) {
+            if (fileContents.length >= 12000) break;
+            const path = f.relativePath || f.name;
+            let text = drafts.current.get(path) ?? agentFileCache.current.get(path);
+            if (text === undefined && !f.id.startsWith('draft:')) {
+                try {
+                    const response = await fetch(getFileDownloadUrl(container.id, f.id), { signal });
+                    if (response.ok) {
+                        text = (await response.text()).slice(0, 8000);
+                        agentFileCache.current.set(path, text);
+                    }
+                } catch { signal.throwIfAborted(); }
+            }
+            if (text) add(path, text);
+        }
+        return { fileTree, fileContents: fileContents.slice(0, 12000) };
+    };
+
+    const handleSendAgentMessage = async () => {
+        const message = agentInput.trim();
+        if (!message || activeRequest.current || !ready(connection)) return;
+        const request = new AbortController();
+        activeRequest.current = request;
+        setAgentInput('');
+        setAgentLoading(true);
+        setAgentStatus('Preparing context…');
+        setAgentMessages(prev => [...prev, { role: 'user', content: message }]);
+        try {
+            if (connection.id === 'chrome') {
+                setAgentStatus('Preparing Gemini Nano on this device...');
+                await prepareChrome(request.signal);
+            }
+            const context = await buildRepoContext(request.signal);
+            const response = await askAgent(connection, message, context, agentMessages, importResult.repoInfo, request.signal, setAgentStatus);
+            request.signal.throwIfAborted();
+            setAgentMessages(prev => [...prev, { role: 'assistant', content: response.reply, fileChanges: response.fileChanges }]);
+        } catch (error) {
+            const content = request.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Request failed.';
+            setAgentMessages(prev => [...prev, { role: 'system', content }]);
+        } finally {
+            activeRequest.current = null;
+            setAgentLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        const chat = agentChatRef.current;
+        if (chat) chat.scrollTop = chat.scrollHeight;
+    }, [agentMessages, agentLoading]);
+
+    const handleApplyFileChange = (fc: AgentFileChange) => {
+        if (!container || !safePath(fc.path)) return;
+        const name = fc.path.split('/').pop()!;
+        let file = [...container.files, ...createdFiles].find(f => (f.relativePath || f.name) === fc.path);
+        if (file && !isTextFile(name) && !file.id.startsWith('draft:')) {
+            window.alert('This file type cannot be edited here.');
+            return;
+        }
+        if (modifiedFiles.has(fc.path) && !window.confirm('Replace your unsaved draft for ' + fc.path + '?')) return;
+        if (selectedFile && isEditing && modifiedFiles.has(selectedFile.path)) drafts.current.set(selectedFile.path, editedContent);
+        if (!file) {
+            const created = { id: 'draft:' + fc.path, name, relativePath: fc.path, type: 'text/plain', size: fc.content.length, createdAt: Date.now() };
+            setCreatedFiles(prev => [...prev, created]);
+            file = created;
+        }
+        drafts.current.set(fc.path, fc.content);
+        setSelectedFile({ name, path: fc.path, file, children: [], isDir: false });
+        setModifiedFiles(prev => new Set(prev).add(fc.path));
+    };
 
     const handleCopyUrl = useCallback(() => {
         const url = `${window.location.origin}${window.location.pathname}${importResult.sandboxUrl}`;
@@ -1232,15 +972,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const statusBadge = useMemo(() => {
         const configs: Record<ContainerStatus, { color: string; icon: React.ReactNode; text: string }> = {
             idle: { color: 'text-zinc-500', icon: null, text: '' },
-            booting: { color: 'text-amber-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: runMode === 'cloud' ? 'Booting Cloud VM...' : 'Booting...' },
-            mounting: { color: 'text-amber-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Mounting...' },
-            installing: { color: 'text-blue-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'npm install...' },
-            running: { color: 'text-blue-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Running...' },
+            booting: { color: 'text-amber-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Booting Cloud VM...' },
+            stopping: { color: 'text-zinc-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Stopping…' },
             error: { color: 'text-red-400', icon: <AlertCircle className="h-3.5 w-3.5" />, text: 'Error' },
             ready: { color: 'text-green-400', icon: <div className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />, text: 'Ready' },
         };
         return configs[containerStatus];
-    }, [containerStatus, runMode]);
+    }, [containerStatus]);
 
     // Loading state
     if (loading) {
@@ -1278,12 +1016,14 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     return (
         <>
-            <div className="flex flex-col h-[calc(100vh-36px)] bg-zinc-950">
+            <div className="flex flex-col h-[calc(100dvh-36px)] bg-zinc-950">
                 {/* Top Bar */}
-                <div className="flex items-center justify-between px-3 py-1.5 bg-zinc-900/50 border-b border-zinc-800 flex-shrink-0">
+                <div className="flex items-center justify-between px-2 sm:px-3 gap-1 py-1.5 bg-zinc-900/50 border-b border-zinc-800 flex-shrink-0">
                     <div className="flex items-center gap-3 min-w-0">
                         {/* Mobile menu toggle */}
                         <button
+                            aria-label="Toggle file explorer"
+                            aria-expanded={showSidebar}
                             onClick={() => setShowSidebar(!showSidebar)}
                             className="md:hidden p-1 rounded-md hover:bg-zinc-800 text-zinc-400"
                         >
@@ -1291,7 +1031,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         </button>
 
                         {/* Language & Stars (moved from repo info) */}
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="hidden md:flex items-center gap-2 min-w-0">
                             {repoInfo.language && (
                                 <span className="text-xs text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded-full">
                                     {repoInfo.language}
@@ -1305,7 +1045,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap justify-end items-center gap-1 sm:gap-2 [&>button]:max-sm:px-2 [&>a]:max-sm:px-2">
                         {/* Status badge */}
                         {containerStatus !== 'idle' && statusBadge.text && (
                             <span className={`flex items-center gap-1.5 text-xs ${statusBadge.color} hidden sm:flex`}>
@@ -1314,35 +1054,18 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </span>
                         )}
 
-                        {/* Run Mode Toggle & Button */}
-                        <div className="flex bg-zinc-900 rounded-lg p-0.5 border border-zinc-800 hidden sm:flex">
-                            <button
-                                onClick={() => setRunMode('webcontainer')}
-                                disabled={containerStatus !== 'idle'}
-                                className={`px-2 py-1 text-[10px] font-medium rounded transition-colors ${runMode === 'webcontainer' ? 'bg-zinc-800 text-amber-400 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'} disabled:opacity-50`}
-                            >
-                                Browser
-                            </button>
-                            <button
-                                onClick={() => setRunMode('cloud')}
-                                disabled={containerStatus !== 'idle'}
-                                className={`px-2 py-1 text-[10px] font-medium rounded transition-colors ${runMode === 'cloud' ? 'bg-zinc-800 text-amber-400 shadow-sm' : 'text-zinc-500 hover:text-zinc-300'} disabled:opacity-50`}
-                            >
-                                Cloud
-                            </button>
-                        </div>
                         {containerStatus === 'idle' ? (
                             <button
-                                onClick={runMode === 'cloud' ? startCloudSandboxFlow : bootWebContainer}
+                                onClick={startCloudSandboxFlow}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium"
-                                title={runMode === 'cloud' ? "Run Full-Stack App in Cloud VM" : "Boot WebContainer and run the project"}
+                                title="Run project in cloud"
                             >
                                 <Play className="h-3.5 w-3.5" />
-                                Run {runMode === 'cloud' && '(Cloud)'}
+                                Run (Cloud)
                             </button>
                         ) : containerStatus === 'error' ? (
                             <button
-                                onClick={() => runMode === 'cloud' ? stopCloudSandboxFlow() : stopWebContainer()}
+                                onClick={() => { setContainerStatus('idle'); setStatusMessage(''); }}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
                             >
                                 <RefreshCw className="h-3.5 w-3.5" />
@@ -1350,12 +1073,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </button>
                         ) : (
                             <button
-                                onClick={runMode === 'cloud' ? stopCloudSandboxFlow : stopWebContainer}
+                                disabled={containerStatus === 'booting' || containerStatus === 'stopping'}
+                                onClick={stopCloudSandboxFlow}
                                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
-                                title={runMode === 'cloud' ? "Stop Cloud Sandbox" : "Stop WebContainer"}
+                                title="Stop Cloud Sandbox"
                             >
                                 <Square className="h-3 w-3" />
-                                Stop
+                                {containerStatus === 'booting' ? 'Starting…' : containerStatus === 'stopping' ? 'Stopping…' : 'Stop'}
                             </button>
                         )}
 
@@ -1367,7 +1091,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                 title="Commit & push changes to GitHub"
                             >
                                 <GitCommit className="h-3.5 w-3.5" />
-                                Commit & Push
+                                <span className="hidden sm:inline">Commit &amp; Push</span>
                                 <span className="bg-amber-500/50 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
                                     {modifiedFiles.size}
                                 </span>
@@ -1380,7 +1104,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
                         {/* Agent Panel Toggle */}
                         <button
-                            onClick={() => setShowAgentPanel(!showAgentPanel)}
+                            onClick={() => { setShowSidebar(false); setShowAgentPanel(!showAgentPanel); }}
                             className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors font-medium border ${
                                 showAgentPanel 
                                     ? 'bg-purple-600/20 text-purple-300 border-purple-500/40' 
@@ -1389,7 +1113,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             title="Toggle AI Agent panel"
                         >
                             <Bot className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Agent</span>
+                                <span>Agent</span>
                             {agentLoading && (
                                 <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-pulse" />
                             )}
@@ -1418,18 +1142,20 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
                         <button
                             onClick={handleCopyUrl}
+                            title="Share sandbox"
                             className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
                         >
                             {copied ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Share2 className="h-3.5 w-3.5" />}
-                            {copied ? 'Copied!' : 'Share'}
+                            <span className="hidden sm:inline">{copied ? 'Copied!' : 'Share'}</span>
                         </button>
                         <a
                             href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
                             target="_blank"
+                            title="Open on GitHub"
                             rel="noopener noreferrer"
                             className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
                         >
-                            <ExternalLink className="h-3.5 w-3.5" /> GitHub
+                            <ExternalLink className="h-3.5 w-3.5" /> <span className="hidden sm:inline">GitHub</span>
                         </a>
                         <button
                             onClick={onClose}
@@ -1441,13 +1167,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 </div>
 
                 {/* Main Content */}
-                <div className="flex flex-1 overflow-hidden" ref={mainContentRef}>
+                <div className="relative flex flex-1 overflow-hidden" ref={mainContentRef}>
                     {/* Sidebar - File Tree */}
                     <div
-                        className={`${showSidebar ? 'w-64 lg:w-72' : 'w-0'
-                            } flex-shrink-0 bg-zinc-900/50 border-r border-zinc-800 overflow-hidden transition-all duration-200 ${showSidebar ? 'md:block' : ''
-                            } ${showSidebar ? 'absolute md:relative z-20 inset-y-0 left-0 mt-[41px] md:mt-0' : ''}`}
-                        style={showSidebar ? { minWidth: window.innerWidth < 768 ? '256px' : undefined } : {}}
+                        className={`${showSidebar ? 'block' : 'hidden'} md:block w-64 lg:w-72 shrink-0 bg-zinc-900 md:bg-zinc-900/50 border-r border-zinc-800 overflow-hidden absolute md:relative z-20 inset-y-0 left-0`}
                     >
                         <div className="h-full overflow-y-auto scrollbar-thin">
                             <div className="px-3 py-2 text-xs font-semibold text-zinc-500 uppercase tracking-wider border-b border-zinc-800/50">
@@ -1472,7 +1195,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                     {/* Mobile sidebar overlay */}
                     {showSidebar && (
                         <div
-                            className="md:hidden fixed inset-0 bg-black/50 z-10"
+                            className="md:hidden absolute inset-0 bg-black/50 z-10"
                             onClick={() => setShowSidebar(false)}
                         />
                     )}
@@ -1495,7 +1218,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                 <span className="h-2 w-2 rounded-full bg-amber-400 flex-shrink-0" title="Modified" />
                                             )}
                                         </div>
-                                        {selectedFile.file && (
+                                        {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
                                             <span className="text-xs text-zinc-600 ml-2 hidden sm:inline">
                                                 {formatFileSize(selectedFile.file.size)}
                                             </span>
@@ -1526,7 +1249,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                     Push
                                                 </button>
                                             )}
-                                            {selectedFile.file && (
+                                            {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
                                                 <a
                                                     href={getFileDownloadUrl(container.id, selectedFile.file.id, true)}
                                                     className="p-1.5 text-zinc-500 hover:text-zinc-300 transition-colors"
@@ -1552,7 +1275,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                 <FileIcon className="h-16 w-16 mb-4 text-zinc-600" />
                                                 <p className="text-lg font-medium mb-2">Binary File</p>
                                                 <p className="text-sm mb-4">This file cannot be displayed as text.</p>
-                                                {selectedFile.file && (
+                                                {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
                                                     <a
                                                         href={getFileDownloadUrl(container.id, selectedFile.file.id, true)}
                                                         className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 text-amber-400 rounded-lg hover:bg-amber-500/30 transition-colors border border-amber-500/30"
@@ -1623,11 +1346,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <p className="text-sm mb-4">Select a file from the explorer to view its contents</p>
                                     {hasPackageJson && containerStatus === 'idle' && (
                                         <button
-                                            onClick={bootWebContainer}
+                                            onClick={startCloudSandboxFlow}
                                             className="flex items-center gap-2 px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium text-sm mt-2"
                                         >
                                             <Play className="h-4 w-4" />
-                                            Run Project
+                                            Run (Cloud)
                                         </button>
                                     )}
                                 </div>
@@ -1745,32 +1468,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                         <>
                                                             <Eye className="h-12 w-12 mb-3 text-zinc-700" />
                                                             <p className="text-sm font-medium text-zinc-400 mb-1">No preview available</p>
-                                                            <p className="text-xs text-zinc-600 mb-3">Click ▶ Run to start the dev server</p>
+                                                            <p className="text-xs text-zinc-600 mb-3">Click Run (Cloud) to start the dev server</p>
 
-                                                            {/* Run Mode Toggle & Button */}
                                                             {hasPackageJson && (
                                                                 <div className="flex flex-col items-center gap-3 w-full max-w-[200px]">
-                                                                    <div className="flex bg-zinc-900 rounded-lg p-1 w-full text-xs">
-                                                                        <button
-                                                                            onClick={() => setRunMode('webcontainer')}
-                                                                            className={`flex-1 py-1 px-2 rounded-md transition-colors ${runMode === 'webcontainer' ? 'bg-amber-500/20 text-amber-400' : 'text-zinc-500 hover:text-zinc-300'}`}
-                                                                        >
-                                                                            Browser
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={() => setRunMode('cloud')}
-                                                                            className={`flex-1 py-1 px-2 rounded-md transition-colors ${runMode === 'cloud' ? 'bg-amber-500/20 text-amber-400' : 'text-zinc-500 hover:text-zinc-300'}`}
-                                                                        >
-                                                                            Cloud VM
-                                                                        </button>
-                                                                    </div>
-
                                                                     <button
-                                                                        onClick={runMode === 'cloud' ? startCloudSandboxFlow : bootWebContainer}
+                                                                        onClick={startCloudSandboxFlow}
                                                                         className="flex justify-center items-center gap-1.5 w-full py-2 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors text-xs font-medium"
                                                                     >
                                                                         <Play className="h-3.5 w-3.5" />
-                                                                        Run Project {runMode === 'cloud' && '(Cloud)'}
+                                                                        Run (Cloud)
                                                                     </button>
                                                                 </div>
                                                             )}
@@ -1831,8 +1538,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                     {/* Right Side Agent Panel */}
                     {showAgentPanel && (
                         <div 
-                            className="flex flex-col bg-zinc-900 border-l border-zinc-800 flex-shrink-0 overflow-hidden"
-                            style={{ width: `${agentPanelWidth}px` }}
+                            className="flex flex-col bg-zinc-900 border-l border-zinc-800 flex-shrink-0 overflow-hidden max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-[60]"
+                            style={{ width: `${agentPanelWidth}px`, maxWidth: "100vw" }}
                         >
                             {/* Agent Panel Header */}
                             <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 bg-zinc-900/80">
@@ -1852,8 +1559,19 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                 </button>
                             </div>
 
+                            <AgentConnections
+                                value={connection} busy={agentLoading} context={includeContext}
+                                setContext={enabled => { setIncludeContext(enabled); setAgentMessages([]); }}
+                                onChange={next => {
+                                    if (next.id !== connection.id || next.model !== connection.model ||
+                                        next.key !== connection.key || next.accountId !== connection.accountId ||
+                                        next.puterConnected !== connection.puterConnected) setAgentMessages([]);
+                                    setConnection(next);
+                                }}
+                            />
+
                             {/* Chat Messages */}
-                            <div ref={agentChatRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+                            <div ref={agentChatRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3">
                                 {agentMessages.length === 0 && (
                                     <div className="flex flex-col items-center justify-center h-full text-center px-4">
                                         <div className="p-4 rounded-2xl bg-purple-500/10 mb-4">
@@ -1861,7 +1579,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         </div>
                                         <p className="text-base font-medium text-zinc-300 mb-2">Kabada Agent</p>
                                         <p className="text-sm text-zinc-500 max-w-xs">
-                                            Ask me anything about this repo. I can explain code, suggest edits, and create new files.
+                                            Choose a provider above. Mention @src/file.ts to prioritize a file. Review edits before pushing. Switching providers or context clears chat.
                                         </p>
                                     </div>
                                 )}
@@ -1898,7 +1616,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                                 </button>
                                                             </div>
                                                             <pre className="text-[11px] text-zinc-500 px-3 py-2 max-h-32 overflow-auto font-mono leading-tight">
-                                                                {fc.content.substring(0, 500)}{fc.content.length > 500 ? '\n...' : ''}
+                                                                {fc.content}
                                                             </pre>
                                                         </div>
                                                     ))}
@@ -1911,7 +1629,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <div className="flex justify-start">
                                         <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-xl px-3 py-2 text-sm flex items-center gap-2 text-zinc-400">
                                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                            Thinking...
+                                            {agentStatus}
+                                            <button className="text-purple-300" onClick={() => activeRequest.current?.abort()}>Stop</button>
                                         </div>
                                     </div>
                                 )}
@@ -1919,53 +1638,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
                             {/* Chat Input with Model Switcher */}
                             <div className="flex flex-col border-t border-zinc-800 bg-zinc-900/50">
-                                {/* Model Picker Dropdown */}
-                                {showAgentPicker && (
-                                    <div className="px-3 py-2 border-b border-zinc-800/50 bg-zinc-900/80">
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {AVAILABLE_AGENTS.map((agent) => (
-                                                <button
-                                                    key={agent.id}
-                                                    onClick={() => {
-                                                        setSelectedAgent(agent.id);
-                                                        setShowAgentPicker(false);
-                                                    }}
-                                                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                                                        selectedAgent === agent.id
-                                                            ? 'bg-purple-600/30 text-purple-300 border border-purple-500/40'
-                                                            : 'bg-zinc-800/80 text-zinc-400 border border-zinc-700/50 hover:bg-zinc-700/80 hover:text-zinc-200'
-                                                    }`}
-                                                >
-                                                    <Zap className="h-3 w-3" />
-                                                    <span>{agent.name}</span>
-                                                    {selectedAgent === agent.id && (
-                                                        <Check className="h-3 w-3 text-purple-400" />
-                                                    )}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <p className="text-[10px] text-zinc-600 mt-1.5">
-                                            {AVAILABLE_AGENTS.find(a => a.id === selectedAgent)?.description}
-                                        </p>
-                                    </div>
-                                )}
-                                {/* Input Row */}
                                 <div className="flex items-center gap-2 px-3 py-3">
-                                    {/* Model Switcher Button */}
-                                    <button
-                                        onClick={() => setShowAgentPicker(!showAgentPicker)}
-                                        className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-all border ${
-                                            showAgentPicker 
-                                                ? 'bg-purple-600/20 text-purple-300 border-purple-500/40' 
-                                                : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/50 hover:bg-zinc-700/80 hover:text-zinc-200'
-                                        }`}
-                                        title="Switch AI Model"
-                                    >
-                                        <Bot className="h-3.5 w-3.5" />
-                                        <ChevronsUpDown className="h-3 w-3 opacity-60" />
+                                    <button title="Clear conversation" disabled={agentLoading} className="text-zinc-400 hover:text-white" onClick={() => setAgentMessages([])}>
+                                        <Trash2 size={15} />
                                     </button>
                                     <input
-                                        ref={agentInputRef}
                                         type="text"
                                         value={agentInput}
                                         onChange={(e) => setAgentInput(e.target.value)}
@@ -1975,13 +1652,14 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                 handleSendAgentMessage();
                                             }
                                         }}
-                                        className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-colors"
-                                        placeholder="Ask the agent anything..."
+                                        className="min-w-0 flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-colors"
+                                        maxLength={12000}
+                                        placeholder={ready(connection) ? "Ask the agent anything..." : "Connect a provider above"}
                                         disabled={agentLoading}
                                     />
                                     <button
                                         onClick={handleSendAgentMessage}
-                                        disabled={!agentInput.trim() || agentLoading}
+                                        disabled={!ready(connection) || !agentInput.trim() || agentLoading}
                                         className="p-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                                     >
                                         <Send className="h-4 w-4" />

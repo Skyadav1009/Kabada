@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect to Kabada</title>
+  <style>
+    body { margin: 12vh auto; max-width: 26rem; padding: 2rem; font: 16px/1.6 system-ui; background: #101014; color: #ddd }
+    button { cursor: pointer; color: white; background: #7635c9; border: none; padding: 12px 18px; border-radius: 8px }
+  </style>
+</head>
+<body>
+  <h2>Kabada Agent</h2>
+  <p id="status">Finishing sign-in…</p>
+  <button hidden>Continue with Puter</button>
+  <script type="module" src="/services/authCallback.ts"></script>
+</body>
+</html>

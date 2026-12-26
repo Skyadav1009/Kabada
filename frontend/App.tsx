@@ -845,6 +845,7 @@ const App: React.FC = () => {
           {/* SANDBOX VIEW */}
           {viewState === ViewState.SANDBOX && githubImportResult && (
             <GitHubSandbox
+              key={githubImportResult.containerId}
               importResult={githubImportResult}
               onClose={() => {
                 setGithubImportResult(null);

@@ -655,7 +655,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               <Share2 className="h-4 w-4" />
               <span className="hidden sm:inline">Share</span>
             </button>
-            <Button variant="secondary" onClick={onClose} size="sm" className="text-xs sm:text-sm whitespace-nowrap">
+            <Button variant="secondary" onClick={onClose} className="text-xs sm:text-sm whitespace-nowrap">
               Close
             </Button>
           </div>

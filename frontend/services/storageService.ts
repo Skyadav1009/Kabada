@@ -489,11 +489,18 @@ export const sendAgentMessage = async (
   repoContext: AgentRepoContext,
   chatHistory: { role: string; content: string }[],
   repoInfo: { owner: string; repo: string; branch: string },
-  model?: string
+  connection: import('./agentCatalog').Connection,
+  signal: AbortSignal
 ): Promise<AgentResponse> => {
-  return await apiRequest<AgentResponse>('/agent/chat', {
-    method: 'POST',
-    body: JSON.stringify({ message, repoContext, chatHistory, repoInfo, model }),
+  const { id: provider, model, key, accountId, allowBilling } = connection;
+  const base = new URL(API_BASE, location.href);
+  if (key && base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
+    throw new Error('Personal keys require an HTTPS backend.');
+  }
+  return apiRequest<AgentResponse>('/agent/chat', {
+    method: 'POST', signal, redirect: 'error',
+    headers: key ? { Authorization: 'Bearer ' + key } : {},
+    body: JSON.stringify({ message, repoContext, chatHistory, repoInfo, provider, model, accountId, allowBilling }),
   });
 };
 

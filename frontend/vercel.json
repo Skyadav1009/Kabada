@@ -1,7 +1,11 @@
 {
     "headers": [
         {
-            "source": "/(.*)",
+            "source": "/agent-auth.html",
+            "headers": [{ "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" }]
+        },
+        {
+            "source": "/((?!agent-auth\\.html$).*)",
             "headers": [
                 {
                     "key": "Cross-Origin-Embedder-Policy",
