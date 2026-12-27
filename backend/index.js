@@ -35,7 +35,7 @@ app.use(cors({
     'http://localhost:5173',
     'http://localhost:3000',
     'https://kabada.vercel.app',
-    'https://kabada-mjhi.onrender.com'
+    'https://kabada-mjhi.onrender.com',
     'https://kabada.amplify.app'
   ],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
