@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { HashRouter } from 'react-router-dom';
 import Navbar from './components/Navbar';
+import { HomeAds, HomeBanners } from './components/HomeAds';
 import Button from './components/Button';
 import ContainerView from './components/ContainerView';
 import GitHubSandbox from './components/GitHubSandbox';
@@ -283,7 +284,7 @@ const App: React.FC = () => {
 
           {/* HOME VIEW */}
           {viewState === ViewState.HOME && (
-            <div className="max-w-4xl mx-auto px-3 sm:px-4 py-6 sm:py-12 lg:px-8">
+            <div className="relative max-w-4xl mx-auto px-3 sm:px-4 py-6 sm:py-12 lg:px-8">
               <div className="text-center mb-8 sm:mb-12">
                 <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight">
                   Share files instantly across devices
@@ -314,6 +315,8 @@ const App: React.FC = () => {
                   <GitBranch size={16} /> Import
                 </Button>
               </form>
+
+              <HomeBanners />
 
               {/* Search Section */}
               <div className="bg-zinc-900 rounded-xl shadow-lg shadow-black/20 border border-zinc-800 p-4 sm:p-6 mb-6 sm:mb-8">
@@ -466,6 +469,7 @@ const App: React.FC = () => {
                   )}
                 </div>
               )}
+              <HomeAds />
             </div>
           )}
 
