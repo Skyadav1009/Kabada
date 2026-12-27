@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { HashRouter } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Button from './components/Button';
@@ -12,9 +12,6 @@ import { Container, ContainerSummary, ViewState, GitHubImportResult } from './ty
 import { Search, Plus, Lock, ArrowRight, ShieldCheck, Eye, Shield, GitBranch } from 'lucide-react';
 const App: React.FC = () => {
   const toast = useToast();
-  // Diagnostic message to confirm component render
-  // eslint-disable-next-line no-console
-  useEffect(() => { console.log('App component rendered'); }, []);
   const [viewState, setViewState] = useState<ViewState>(ViewState.HOME);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ContainerSummary[]>([]);
@@ -49,32 +46,6 @@ const App: React.FC = () => {
     }
   }, [viewState]);
 
-  // Path-based GitHub URL detection (CodeSandbox-style)
-  // Supports: /github/owner/repo, /github/owner/repo/tree/branch, /github.com/owner/repo
-  // User workflow: change "github.com/owner/repo" to "kabada.vercel.app/github/owner/repo"
-  const [pathImportHandled, setPathImportHandled] = useState(false);
-  useEffect(() => {
-    if (pathImportHandled) return;
-
-    const pathname = window.location.pathname;
-
-    // Match: /github/owner/repo or /github/owner/repo/tree/branch
-    const githubPathMatch = pathname.match(/^\/github\/([^/]+)\/([^/]+)(?:\/tree\/(.+))?$/);
-    // Match: /github.com/owner/repo or /github.com/owner/repo/tree/branch
-    const githubComMatch = pathname.match(/^\/github\.com\/([^/]+)\/([^/]+)(?:\/tree\/(.+))?$/);
-
-    const match = githubPathMatch || githubComMatch;
-    if (match) {
-      const [, owner, repo, branch] = match;
-      setPathImportHandled(true);
-      // Clean up the URL to the hash-based format
-      window.history.replaceState(null, '', `/#/github/${owner}/${repo}`);
-      // Auto-trigger import
-      const repoUrl = `https://github.com/${owner}/${repo}`;
-      handleGitHubImport(repoUrl, branch);
-    }
-  }, [pathImportHandled]);
-
   const loadRecentContainers = async () => {
     setIsLoadingRecent(true);
     try {
@@ -87,195 +58,158 @@ const App: React.FC = () => {
     }
   };
 
-  // Deep linking: parse container ID from hash URL on mount
-  useEffect(() => {
-    const handleHashChange = () => {
-      const hash = window.location.hash;
-
-      // Handle Admin route
-      if (hash === '#/admin' || hash === '#admin') {
-        if (adminToken) {
-          setViewState(ViewState.ADMIN_DASHBOARD);
-        } else {
-          setViewState(ViewState.ADMIN_LOGIN);
-        }
-        return;
-      }
-
-      // Handle Sandbox Deep Link
-      const sandboxMatch = hash.match(/^#\/sandbox\/([a-fA-F0-9]+)$/);
-      if (sandboxMatch) {
-        const containerId = sandboxMatch[1];
-        // If we already have a sandbox result with this ID, stay in SANDBOX
-        if (viewState === ViewState.SANDBOX && githubImportResult?.containerId === containerId) {
-          return;
-        }
-        // Try to auto-recover sandbox from sessionStorage
-        const savedPassword = sessionStorage.getItem(`sandbox-pass-${containerId}`);
-        const savedInfo = sessionStorage.getItem(`sandbox-info-${containerId}`);
-        if (savedPassword && savedInfo) {
-          try {
-            const info = JSON.parse(savedInfo);
-            setGithubImportResult({
-              containerId,
-              containerName: info.containerName || '',
-              password: savedPassword,
-              isTemporary: info.isTemporary ?? true,
-              sandboxUrl: `#/sandbox/${containerId}`,
-              fileCount: info.fileCount || 0,
-              skippedCount: info.skippedCount || 0,
-              totalSize: info.totalSize || 0,
-              repoInfo: info.repoInfo || { owner: '', repo: '', branch: 'main', description: '', stars: 0, language: '' },
-            });
-            setViewState(ViewState.SANDBOX);
-            return;
-          } catch (e) {
-            // Fall through to check container info
-          }
-        }
-        // No saved password — check if container is temporary (no password required)
-        (async () => {
-          try {
-            const info = await getContainerInfo(containerId);
-            if (info && info.isTemporary) {
-              // Temporary container - can be accessed without password
-              // Use unlockContainer with empty password (backend allows this for isTemporary)
-              const container = await unlockContainer(containerId, '');
-              if (container) {
-                const ghInfo = info.githubInfo || { owner: '', repo: '', branch: 'main', description: '', stars: 0, language: '' };
-                setGithubImportResult({
-                  containerId,
-                  containerName: info.name || '',
-                  password: '', // No password needed
-                  isTemporary: true,
-                  sandboxUrl: `#/sandbox/${containerId}`,
-                  fileCount: container.files?.length || 0,
-                  skippedCount: 0,
-                  totalSize: container.files?.reduce((sum, f) => sum + (f.size || 0), 0) || 0,
-                  repoInfo: ghInfo,
-                });
-                setViewState(ViewState.SANDBOX);
-                return;
-              }
-            }
-            // Not temporary or failed to load — go to unlock screen
-            setSelectedContainerId(containerId);
-            setViewState(ViewState.UNLOCK);
-          } catch (e) {
-            // Error checking container info — go to unlock screen
-            setSelectedContainerId(containerId);
-            setViewState(ViewState.UNLOCK);
-          }
-        })();
-        return;
-      }
-
-      // Handle GitHub auto-import deep link: #/github/owner/repo
-      const githubMatch = hash.match(/^#\/github\/([^/]+)\/([^/]+)$/);
-      if (githubMatch) {
-        const autoUrl = `https://github.com/${githubMatch[1]}/${githubMatch[2]}`;
-        handleGitHubImport(autoUrl);
-        return;
-      }
-
-      // Handle Container Deep Link
-      const match = hash.match(/^#\/container\/([a-fA-F0-9]+)$/);
-      if (match) {
-        const containerId = match[1];
-        if (viewState !== ViewState.CONTAINER || activeContainer?.id !== containerId) {
-          setSelectedContainerId(containerId);
-          setViewState(ViewState.UNLOCK);
-        }
-      } else if (viewState !== ViewState.HOME && viewState !== ViewState.CREATE && !hash.includes('admin') && viewState !== ViewState.SANDBOX && viewState !== ViewState.GITHUB_IMPORT) {
-        setViewState(ViewState.HOME);
-      }
-    };
-
-    // Run on mount
-    handleHashChange();
-
-    // Listen to changes
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [adminToken, viewState, activeContainer, githubImportResult]);
-
-  // Update URL hash when navigating
-  const updateHash = useCallback((state: ViewState, containerId?: string) => {
-    if (state === ViewState.SANDBOX && containerId) {
-      // Use replaceState to avoid triggering hashchange (prevents race condition)
-      window.history.replaceState(null, '', `#/sandbox/${containerId}`);
-    } else if (state === ViewState.CONTAINER && containerId) {
-      window.location.hash = `/container/${containerId}`;
-    } else if (state === ViewState.UNLOCK && containerId) {
-      window.location.hash = `/container/${containerId}`;
-    } else if (state === ViewState.ADMIN_LOGIN || state === ViewState.ADMIN_DASHBOARD) {
-      window.location.hash = `/admin`;
-    } else {
-      window.location.hash = '/';
+  const navigation = useRef(0);
+  const lastHash = useRef<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const updateHash = (state: ViewState, id?: string) => {
+    const hash = state === ViewState.SANDBOX ? '#/sandbox/' + id
+      : state === ViewState.CONTAINER || state === ViewState.UNLOCK ? '#/container/' + id
+      : state === ViewState.ADMIN_LOGIN || state === ViewState.ADMIN_DASHBOARD ? '#/admin'
+      : state === ViewState.CREATE ? '#/create' : '#/';
+    navigation.current++;
+    setGithubImporting(false);
+    setSubmitting(false);
+    setErrorMsg('');
+    setUnlockPassword('');
+    if (state === ViewState.HOME) {
+      setActiveContainer(null);
+      setGithubImportResult(null);
     }
-  }, []);
+    lastHash.current = hash;
+    if (window.location.hash === hash) return;
+    const replace = window.location.hash.startsWith('#/github/') || window.location.hash === '#/create'
+      || /^#\/(sandbox|container)\//.test(window.location.hash);
+    if (replace) window.history.replaceState(null, '', hash);
+    else window.history.pushState(null, '', hash);
+  };
 
-  // GitHub import handler
-  const handleGitHubImport = async (url?: string, branchOverride?: string) => {
-    const repoUrl = url || githubUrl.trim();
-    if (!repoUrl) return;
-
+  const handleGitHubImport = async (repoUrl: string) => {
+    if (!repoUrl.trim()) return;
+    const request = ++navigation.current;
     setGithubImporting(true);
     setViewState(ViewState.GITHUB_IMPORT);
     setErrorMsg('');
-
     try {
-      const result = await importGitHubRepo(repoUrl, branchOverride || undefined);
-      // Persist sandbox credentials in sessionStorage for deep link recovery
-      sessionStorage.setItem(`sandbox-pass-${result.containerId}`, result.password);
-      sessionStorage.setItem(`sandbox-info-${result.containerId}`, JSON.stringify({
-        containerName: result.containerName,
-        fileCount: result.fileCount,
-        skippedCount: result.skippedCount,
-        totalSize: result.totalSize,
-        repoInfo: result.repoInfo,
-        isTemporary: result.isTemporary,
-      }));
+      const result = await importGitHubRepo(repoUrl.trim());
+      if (navigation.current !== request) return;
       setGithubImportResult(result);
       setViewState(ViewState.SANDBOX);
       updateHash(ViewState.SANDBOX, result.containerId);
       setGithubUrl('');
-      toast.success(`Repository imported! ${result.fileCount} files loaded.`);
+      if (result.skippedCount) toast.info(`Loaded ${result.fileCount} files. Skipped ${result.skippedCount} files.`);
+      else toast.success(`Repository imported! ${result.fileCount} files loaded.`);
     } catch (err: any) {
+      if (navigation.current !== request) return;
       toast.error(err.message || 'Failed to import repository');
-      setErrorMsg(err.message || 'Failed to import repository');
       setViewState(ViewState.HOME);
       updateHash(ViewState.HOME);
-    } finally {
-      setGithubImporting(false);
     }
   };
 
-  // Handle Search
+  const showContainer = (container: Container) => {
+    const repoInfo = container.githubInfo;
+    if (repoInfo?.owner && repoInfo.repo) {
+      setGithubImportResult({
+        containerId: container.id, containerName: container.name,
+        password: '', isTemporary: !!container.isTemporary,
+        sandboxUrl: '#/sandbox/' + container.id, repoInfo,
+        fileCount: container.files.length, skippedCount: 0,
+        totalSize: container.files.reduce((sum, f) => sum + f.size, 0),
+      });
+      setViewState(ViewState.SANDBOX);
+      updateHash(ViewState.SANDBOX, container.id);
+    } else {
+      setViewState(ViewState.CONTAINER);
+      updateHash(ViewState.CONTAINER, container.id);
+    }
+    setActiveContainer(container);
+  };
+
+  const openUnlockScreen = (id: string) => {
+    setSelectedContainerId(id);
+    setViewState(ViewState.UNLOCK);
+    updateHash(ViewState.UNLOCK, id);
+  };
+
+  const openProject = async (id: string) => {
+    const request = ++navigation.current;
+    setViewState(ViewState.GITHUB_IMPORT);
+    try {
+      const info = await getContainerInfo(id);
+      if (request !== navigation.current) return;
+      if (!info?.isTemporary) return openUnlockScreen(id);
+      const container = await unlockContainer(id, '');
+      if (request === navigation.current) showContainer(container);
+    } catch (err: any) {
+      if (request !== navigation.current) return;
+      setViewState(ViewState.HOME);
+      updateHash(ViewState.HOME);
+      toast.error(err.message || 'Cannot open this project');
+    }
+  };
+
+  // Only a browser navigation can start a deep-link import. State updates and
+  // StrictMode effect replays must never submit a second import.
   useEffect(() => {
+    const path = window.location.pathname.match(/^\/github(?:\.com)?\/(.+)$/i);
+    if (path) window.history.replaceState(null, '', '/#/github/' + path[1]);
+    const route = () => {
+      const hash = window.location.hash;
+      if (lastHash.current === hash) return;
+      lastHash.current = hash;
+      navigation.current++;
+      setErrorMsg('');
+      setSubmitting(false);
+      setGithubImporting(false);
+      setUnlockPassword('');
+      setActiveContainer(null);
+      setGithubImportResult(null);
+      const github = hash.match(/^#\/github\/(.+)$/);
+      if (github) return void handleGitHubImport('https://github.com/' + github[1]);
+      const match = hash.match(/^#\/(sandbox|container)\/([a-f0-9]+)$/i);
+      if (match) return void openProject(match[2]);
+      if (hash === '#/admin' || hash === '#admin') {
+        setViewState(sessionStorage.getItem('super_admin_token') ? ViewState.ADMIN_DASHBOARD : ViewState.ADMIN_LOGIN);
+      } else setViewState(hash === '#/create' ? ViewState.CREATE : ViewState.HOME);
+    };
+    route();
+    window.addEventListener('hashchange', route);
+    return () => window.removeEventListener('hashchange', route);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    const query = searchQuery.trim();
+    setSearchResults([]);
+    setIsSearching(!!query);
+    if (!query) return;
     const timer = setTimeout(async () => {
-      if (searchQuery.trim()) {
-        setIsSearching(true);
-        const results = await searchContainers(searchQuery);
-        setSearchResults(results);
-        setIsSearching(false);
-      } else {
-        setSearchResults([]);
+      try {
+        const results = await searchContainers(query);
+        if (current) setSearchResults(results);
+      } catch (err: any) {
+        if (current) toast.error(err.message || 'Search failed');
+      } finally {
+        if (current) setIsSearching(false);
       }
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { current = false; clearTimeout(timer); };
   }, [searchQuery]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!createName || !createPassword || (isReadOnly && !createAdminPassword)) {
+    if (!createName.trim() || !createPassword || (isReadOnly && !createAdminPassword)) {
       setErrorMsg(isReadOnly ? "Name, Visitor Password, and Admin Password are required." : "Name and password are required.");
       return;
     }
+    if (submitting) return;
+    const request = navigation.current;
+    setSubmitting(true);
     try {
       const maxViews = createMaxViews ? parseInt(createMaxViews, 10) : 0;
-      const newContainer = await createContainer(createName, createPassword, maxViews, isReadOnly, createAdminPassword);
+      const newContainer = await createContainer(createName.trim(), createPassword, maxViews, isReadOnly, createAdminPassword);
 
+      if (navigation.current !== request) return;
       // Store the admin password locally so the creator can immediately write to it
       if (isReadOnly && createAdminPassword) {
         sessionStorage.setItem(`admin-pass-${newContainer.id}`, createAdminPassword);
@@ -292,6 +226,8 @@ const App: React.FC = () => {
       setCreateMaxViews('');
       setOneTimeOpen(false);
     } catch (err: any) {
+      if (navigation.current !== request) return;
+      setSubmitting(false);
       toast.error(err.message || 'Failed to create container');
       setErrorMsg(err.message);
     }
@@ -299,101 +235,36 @@ const App: React.FC = () => {
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedContainerId || !unlockPassword) return;
-
+    if (!selectedContainerId || !unlockPassword || submitting) return;
+    const request = navigation.current;
+    setSubmitting(true);
     try {
       const container = await unlockContainer(selectedContainerId, unlockPassword);
-      if (container) {
-        // If we successfully unlocked as admin, store the password in session storage for write requests
-        if (container.isAdmin) {
-          sessionStorage.setItem(`admin-pass-${container.id}`, unlockPassword);
-        }
-
-        setActiveContainer(container);
-        setViewState(ViewState.CONTAINER);
-        updateHash(ViewState.CONTAINER, container.id);
-        setUnlockPassword('');
-        setErrorMsg('');
-      } else {
-        setErrorMsg('Incorrect password.');
-      }
-    } catch (err) {
-      setErrorMsg('Error unlocking container.');
+      if (request !== navigation.current) return;
+      if (container.isAdmin && container.readOnly) sessionStorage.setItem('admin-pass-' + container.id, unlockPassword);
+      else sessionStorage.removeItem('admin-pass-' + container.id);
+      showContainer(container);
+    } catch (err: any) {
+      if (request !== navigation.current) return;
+      setErrorMsg(err.message || 'Error unlocking container.');
+      setSubmitting(false);
     }
   };
 
-  const openUnlockScreen = (id: string) => {
-    setSelectedContainerId(id);
-    setViewState(ViewState.UNLOCK);
-    updateHash(ViewState.UNLOCK, id);
-    setErrorMsg('');
-  };
-
-  // Open a container: GitHub imports go straight to sandbox, others go to unlock
   const openContainerOrSandbox = (container: ContainerSummary) => {
-    if (container.name.startsWith('gh-')) {
-      // GitHub import — open directly as sandbox (no password needed)
-      // Use githubInfo from the API (stored in MongoDB) if available
-      const ghInfo = (container as any).githubInfo;
-
-      // Try sessionStorage as secondary source
-      const savedInfo = sessionStorage.getItem(`sandbox-info-${container.id}`);
-      let repoInfo = { owner: '', repo: '', branch: 'main', description: '', stars: 0, language: '' };
-      let isTemporary = container.isTemporary ?? true;
-
-      if (ghInfo && ghInfo.owner && ghInfo.repo) {
-        // Best source: directly from MongoDB via API
-        repoInfo = {
-          owner: ghInfo.owner,
-          repo: ghInfo.repo,
-          branch: ghInfo.branch || 'main',
-          description: ghInfo.description || '',
-          stars: ghInfo.stars || 0,
-          language: ghInfo.language || '',
-        };
-      } else if (savedInfo) {
-        // Secondary source: sessionStorage from previous import
-        try {
-          const info = JSON.parse(savedInfo);
-          if (info.repoInfo) repoInfo = info.repoInfo;
-          if (info.isTemporary !== undefined) isTemporary = info.isTemporary;
-        } catch (e) { /* fall through */ }
-      } else {
-        // Last resort: parse from container name (may be truncated but better than nothing)
-        const parts = container.name.replace(/^gh-/, '').split('-');
-        const owner = parts[0] || '';
-        let repo = parts.slice(1).join('-');
-        repo = repo.replace(/-[a-f0-9]{6}$/, '');
-        repoInfo = { ...repoInfo, owner, repo: repo || container.name };
-      }
-
-      setGithubImportResult({
-        containerId: container.id,
-        containerName: container.name,
-        password: '',
-        isTemporary: isTemporary,
-        sandboxUrl: `#/sandbox/${container.id}`,
-        fileCount: container.fileCount,
-        skippedCount: 0,
-        totalSize: 0,
-        repoInfo: repoInfo as any,
-      });
-      setViewState(ViewState.SANDBOX);
-      updateHash(ViewState.SANDBOX, container.id);
-    } else {
-      openUnlockScreen(container.id);
-    }
+    if (container.isTemporary) void openProject(container.id);
+    else openUnlockScreen(container.id);
   };
 
+  const refreshSequence = useRef(0);
   const refreshActiveContainer = async () => {
-    if (activeContainer) {
-      const adminPass = sessionStorage.getItem(`admin-pass-${activeContainer.id}`) || undefined;
-      const updated = await getContainerById(activeContainer.id, adminPass);
-      if (updated && activeContainer.isAdmin) {
-        updated.isAdmin = true;
-      }
-      setActiveContainer(updated);
-    }
+    if (!activeContainer) return;
+    const sequence = ++refreshSequence.current;
+    const request = navigation.current;
+    const updated = await getContainerById(activeContainer.id);
+    if (sequence !== refreshSequence.current || request !== navigation.current) return;
+    if (updated) setActiveContainer(updated);
+    else toast.error('Refresh failed. Your current view has been kept.');
   };
 
   return (
@@ -422,7 +293,7 @@ const App: React.FC = () => {
                 </p>
                 <div className="mt-6 sm:mt-8 flex justify-center px-4">
                   <Button
-                    onClick={() => setViewState(ViewState.CREATE)}
+                    onClick={() => { setViewState(ViewState.CREATE); updateHash(ViewState.CREATE); }}
                     className="flex items-center text-sm sm:text-lg px-4 sm:px-8 py-2 sm:py-3 w-full sm:w-auto justify-center"
                   >
                     <Plus className="mr-2 h-4 w-4 sm:h-5 sm:w-5" />
@@ -431,6 +302,18 @@ const App: React.FC = () => {
                 </div>
               </div>
 
+
+              <form className="flex items-center gap-2 mb-4" onSubmit={e => {
+                e.preventDefault();
+                if (!githubImporting) void handleGitHubImport(githubUrl);
+              }}>
+                <input required aria-label="GitHub repository URL" placeholder="github.com/owner/repo"
+                  className="flex-1 min-w-0 bg-zinc-900 rounded-lg border border-zinc-700 px-3 py-2 text-sm text-white"
+                  value={githubUrl} onChange={e => setGithubUrl(e.target.value)} />
+                <Button type="submit" disabled={!githubUrl.trim() || githubImporting} className="flex items-center gap-1 text-sm">
+                  <GitBranch size={16} /> Import
+                </Button>
+              </form>
 
               {/* Search Section */}
               <div className="bg-zinc-900 rounded-xl shadow-lg shadow-black/20 border border-zinc-800 p-4 sm:p-6 mb-6 sm:mb-8">
@@ -483,7 +366,7 @@ const App: React.FC = () => {
                       </div>
                       <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-2 sm:space-x-4 text-xs sm:text-sm text-zinc-500">
                         <span className="flex items-center">
-                          {container.name.startsWith('gh-') ? (
+                          {container.githubInfo?.owner && container.githubInfo.repo ? (
                             <><GitBranch className="h-3 w-3 sm:h-4 sm:w-4 mr-1 text-amber-500" /> GitHub Import</>
                           ) : (
                             <><ShieldCheck className="h-3 w-3 sm:h-4 sm:w-4 mr-1 text-emerald-500" /> Protected</>
@@ -552,7 +435,7 @@ const App: React.FC = () => {
                           </div>
                           <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-2 sm:space-x-4 text-xs sm:text-sm text-zinc-500">
                             <span className="flex items-center">
-                              {container.name.startsWith('gh-') ? (
+                              {container.githubInfo?.owner && container.githubInfo.repo ? (
                                 <><GitBranch className="h-3 w-3 sm:h-4 sm:w-4 mr-1 text-amber-500" /> GitHub Import</>
                               ) : (
                                 <><ShieldCheck className="h-3 w-3 sm:h-4 sm:w-4 mr-1 text-emerald-500" /> Protected</>
@@ -719,7 +602,7 @@ const App: React.FC = () => {
                     <Button type="button" variant="secondary" onClick={() => { setViewState(ViewState.HOME); updateHash(ViewState.HOME); }} className="w-full">
                       Cancel
                     </Button>
-                    <Button type="submit" className="w-full">
+                    <Button type="submit" disabled={submitting} className="w-full">
                       Create
                     </Button>
                   </div>
@@ -799,7 +682,7 @@ const App: React.FC = () => {
                     <Button type="button" variant="secondary" onClick={() => { setViewState(ViewState.HOME); updateHash(ViewState.HOME); }} className="w-full">
                       Cancel
                     </Button>
-                    <Button type="submit" className="w-full">
+                    <Button type="submit" disabled={submitting} className="w-full">
                       Unlock
                     </Button>
                   </div>
@@ -835,8 +718,8 @@ const App: React.FC = () => {
                     </svg>
                   </div>
                 </div>
-                <h2 className="text-xl font-bold text-white mb-2">Importing Repository</h2>
-                <p className="text-zinc-400 text-sm mb-2">Downloading and extracting files...</p>
+                <h2 className="text-xl font-bold text-white mb-2">{githubImporting ? 'Importing Repository' : 'Opening project'}</h2>
+                <p className="text-zinc-400 text-sm mb-2">{githubImporting ? 'Downloading and extracting files...' : 'Checking project access...'}</p>
                 <p className="text-zinc-600 text-xs">This may take a moment for larger repositories</p>
               </div>
             </div>
@@ -847,6 +730,7 @@ const App: React.FC = () => {
             <GitHubSandbox
               key={githubImportResult.containerId}
               importResult={githubImportResult}
+              initialContainer={activeContainer?.id === githubImportResult.containerId ? activeContainer : null}
               onClose={() => {
                 setGithubImportResult(null);
                 setViewState(ViewState.HOME);

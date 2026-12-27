@@ -45,9 +45,14 @@ async function runBrowser(c: Connection, messages: Message[], signal: AbortSigna
         signal.throwIfAborted();
         status('Generating on device…');
         const instance = engine;
-        signal.addEventListener('abort', () => instance.interruptGenerate(), { once: true });
-        const result = await instance.chat.completions.create({ messages, max_tokens: 1024, stream: false });
-        return result.choices[0]?.message.content || '';
+        const onAbort = () => instance.interruptGenerate();
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+            const result = await instance.chat.completions.create({ messages, max_tokens: 1024, stream: false });
+            return result.choices[0]?.message.content || '';
+        } finally {
+            signal.removeEventListener('abort', onAbort);
+        }
     }
     if (c.id === 'puter') {
         const { puter } = await import('@heyputer/puter.js');

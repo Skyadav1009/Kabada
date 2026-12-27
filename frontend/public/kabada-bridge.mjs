@@ -75,9 +75,13 @@ function extract(agent, stdout) {
         return result && JSON.parse(result.slice('KABADA_RESULT='.length));
     }
     if (agent === 'opencode') {
-        const events = lines.filter(Boolean).map(line => JSON.parse(line));
+        const events = [];
+        for (const line of lines) {
+            if (!line.trim()) continue;
+            try { events.push(JSON.parse(line)); } catch { /* ignore non-JSON banners/warnings */ }
+        }
         if (events.some(e => e.type === 'error')) throw Error('OpenCode failed');
-        return events.filter(e => e.type === 'text').map(e => e.part.text).join('\n');
+        return events.filter(e => e.type === 'text' && e.part?.text).map(e => e.part.text).join('\n');
     }
     return stdout.trim();
 }
@@ -133,7 +137,7 @@ createServer(async (req, res) => {
         req.setEncoding('utf8');
         for await (const chunk of req) {
             body += chunk;
-            if (body.length > 100000) return send(413);
+            if (body.length > 500000) return send(413);
         }
         const data = JSON.parse(body);
         if (!Array.isArray(data.messages)) return send(400);

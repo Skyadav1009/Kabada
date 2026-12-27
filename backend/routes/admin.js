@@ -1,32 +1,35 @@
 const express = require('express');
 const router = express.Router();
 const Container = require('../models/Container');
+const { Session } = require('../lib/containerAccess');
 const { v2: cloudinary } = require('cloudinary');
 const fs = require('fs');
 
-// Hardcoded Super Admin Credentials
-const ADMIN_USERNAME = 'shivam';
-const ADMIN_PASSWORD = 'qwertyuiop';
-const ADMIN_TOKEN = 'SUPER_SECRET_ADMIN_TOKEN_99'; // A simple static token for validation
+const { randomBytes } = require('node:crypto');
+const tokens = new Map();
 
-// Middleware to check admin token
 const requireAdminToken = (req, res, next) => {
     const token = req.headers['x-super-admin-token'];
-    if (token !== ADMIN_TOKEN) {
-        return res.status(403).json({ error: 'Unauthorized: Invalid Admin Token' });
+    if ((tokens.get(token) || 0) <= Date.now()) {
+        return res.status(403).json({ error: 'Admin session expired. Sign in again.' });
     }
     next();
 };
 
-// POST /api/admin/login
 router.post('/login', (req, res) => {
     const { username, password } = req.body;
-
-    if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
-        return res.json({ success: true, token: ADMIN_TOKEN });
+    const { ADMIN_USERNAME, ADMIN_PASSWORD } = process.env;
+    if (!ADMIN_USERNAME || !ADMIN_PASSWORD || ADMIN_PASSWORD === 'your_secure_admin_password') {
+        return res.status(503).json({ error: 'Set ADMIN_USERNAME and ADMIN_PASSWORD on the server to enable admin sign-in.' });
     }
-
-    return res.status(401).json({ error: 'Invalid username or password' });
+    if (username !== ADMIN_USERNAME || password !== ADMIN_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    const token = randomBytes(32).toString('base64url');
+    const lifetime = 8 * 60 * 60 * 1000;
+    tokens.set(token, Date.now() + lifetime);
+    setTimeout(() => tokens.delete(token), lifetime).unref();
+    res.set('Cache-Control', 'no-store').json({ success: true, token });
 });
 
 // GET /api/admin/containers
@@ -76,7 +79,8 @@ router.delete('/containers/:id', requireAdminToken, async (req, res) => {
             }
         }
 
-        // 2. Delete the container from the database
+        // 2. Delete the container and its sessions from the database
+        await Session.deleteMany({ container: req.params.id });
         await Container.findByIdAndDelete(req.params.id);
 
         res.json({ success: true });

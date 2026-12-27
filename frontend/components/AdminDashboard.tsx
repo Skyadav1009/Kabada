@@ -28,7 +28,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ token, onLogout, onSele
             setContainers(data);
         } catch (err) {
             toast.error('Failed to load containers');
-            if ((err as Error).message.includes('Unauthorized')) {
+            const msg = (err as Error).message || '';
+            if (msg.includes('Unauthorized') || msg.includes('session expired')) {
                 onLogout();
             }
         } finally {

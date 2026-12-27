@@ -37,7 +37,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         e.preventDefault();
         setIsSaving(true);
         try {
-            await updateWebhookUrl(containerId, webhookUrl, adminPassword);
+            await updateWebhookUrl(containerId, webhookUrl);
             toast.success('Settings saved successfully!');
             onRefresh();
             onClose();

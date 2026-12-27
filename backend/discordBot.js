@@ -42,13 +42,33 @@ const extractContainerId = (input) => {
 };
 
 // Download file from URL and upload to Cloudinary
-const downloadAndUpload = async (url, filename, mimetype) => {
+const MAX_DISCORD_FILE_BYTES = 25 * 1024 * 1024;
+const downloadAndUpload = async (url, filename, mimetype, redirects = 0) => {
   return new Promise((resolve, reject) => {
     const proto = url.startsWith('https') ? https : http;
 
-    proto.get(url, (response) => {
+    const req = proto.get(url, (response) => {
+      if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location) {
+        response.resume();
+        if (redirects >= 5) return reject(new Error('Too many redirects'));
+        const nextUrl = new URL(response.headers.location, url).href;
+        return downloadAndUpload(nextUrl, filename, mimetype, redirects + 1).then(resolve, reject);
+      }
+      if (response.statusCode !== 200) {
+        response.resume();
+        return reject(new Error(`Download failed with HTTP ${response.statusCode}`));
+      }
       const chunks = [];
-      response.on('data', (chunk) => chunks.push(chunk));
+      let totalSize = 0;
+      response.on('data', (chunk) => {
+        totalSize += chunk.length;
+        if (totalSize > MAX_DISCORD_FILE_BYTES) {
+          response.destroy();
+          reject(new Error('File exceeds 25MB limit'));
+          return;
+        }
+        chunks.push(chunk);
+      });
       response.on('end', async () => {
         try {
           const buffer = Buffer.concat(chunks);
@@ -100,7 +120,9 @@ const downloadAndUpload = async (url, filename, mimetype) => {
         }
       });
       response.on('error', reject);
-    }).on('error', reject);
+    });
+    req.on('error', reject);
+    req.setTimeout(30000, () => req.destroy(new Error('Download timed out')));
   });
 };
 
@@ -276,7 +298,7 @@ const initDiscordBot = () => {
 
           channelLinks[channelId] = {
             containerId,
-            adminPassword: adminPassword || null,
+            isAdmin: Boolean(adminPassword),
             containerName: container.name,
             linkedAt: Date.now(),
             linkedBy: interaction.user.tag
@@ -331,7 +353,7 @@ const initDiscordBot = () => {
               { name: '📋 Clipboards', value: `${container.clipboards.length}`, inline: true },
               { name: '💬 Messages', value: `${container.messages.length}`, inline: true },
               { name: '🔒 Read-Only', value: container.readOnly ? 'Yes' : 'No', inline: true },
-              { name: '🔑 Access', value: link.adminPassword ? 'Admin' : 'Visitor', inline: true },
+              { name: '🔑 Access', value: (link.isAdmin || link.adminPassword) ? 'Admin' : 'Visitor', inline: true },
               { name: '👁️ Views', value: container.maxViews > 0 ? `${container.currentViews}/${container.maxViews}` : 'Unlimited', inline: true }
             );
 
@@ -369,7 +391,7 @@ const initDiscordBot = () => {
           }
 
           // Check write access
-          if (container.readOnly && !link.adminPassword) {
+          if (container.readOnly && !(link.isAdmin || link.adminPassword)) {
             await interaction.reply({ content: '❌ No write access. Re-link with admin password.', ephemeral: true });
             return;
           }
@@ -482,7 +504,7 @@ const initDiscordBot = () => {
           }
 
           // Check write access
-          if (container.readOnly && !link.adminPassword) {
+          if (container.readOnly && !(link.isAdmin || link.adminPassword)) {
             await interaction.reply({ content: '❌ No write access. Re-link with admin password.', ephemeral: true });
             return;
           }
@@ -515,7 +537,7 @@ const initDiscordBot = () => {
           }
 
           // Check write access
-          if (container.readOnly && !link.adminPassword) {
+          if (container.readOnly && !(link.isAdmin || link.adminPassword)) {
             await interaction.reply({ content: '❌ No write access to pin clipboards. Re-link with admin password.', ephemeral: true });
             return;
           }
@@ -589,7 +611,7 @@ const initDiscordBot = () => {
           }
 
           container.messages.push({
-            sender: link.adminPassword ? 'owner' : 'visitor',
+            sender: (link.isAdmin || link.adminPassword) ? 'owner' : 'visitor',
             text: `[Discord] ${interaction.user.tag}: ${message}`
           });
           container.lastAccessed = new Date();
@@ -626,7 +648,7 @@ const initDiscordBot = () => {
       }
 
       // Check write access
-      if (container.readOnly && !link.adminPassword) {
+      if (container.readOnly && !(link.isAdmin || link.adminPassword)) {
         await message.reply('❌ No write access to upload files. Re-link with admin password.');
         return;
       }

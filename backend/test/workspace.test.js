@@ -24,9 +24,11 @@ test('same repo sessions have separate capabilities, isolated writes, check outp
         const id = String(sessions.length);
         const box = {
             sandboxId: id, calls: [], writes: [], stopped: false,
-            files: { write: async entries => box.writes.push(...entries) },
+            files: { read: async () => JSON.stringify({scripts: box.scripts ?? {dev:'vite'}}),
+                write: async entries => box.writes.push(...entries) },
             commands: { run: async (cmd, opts) => {
                 box.calls.push({cmd, opts});
+                if (opts.background) return { kill: async () => { box.serverKilled = true; } };
                 if (cmd === 'npm run build') throw { stdout: 'type error', stderr: 'index.ts', exitCode: 2 };
                 return { exitCode: 0, stderr: '', stdout: cmd.startsWith('find ') ? './frontend/package.json\n./package.json\n'
                     : cmd.startsWith('ss ') ? 'LISTEN 0 0 *:5173 ' : '' };
@@ -57,6 +59,13 @@ test('same repo sessions have separate capabilities, isolated writes, check outp
     assert.equal(sessions[0].writes.length,1);
     assert.ok(sessions[0].calls.some(({opts}) => opts.background && opts.cwd === '/home/user/project/frontend'));
     assert.equal(sessions[1].writes.length,0);
+    await work({ preview:true });
+    assert.equal(sessions[0].calls.filter(c => c.opts.background).length, 1);
+    await work({ files: [...files, { path:'frontend/package.json', content:'{}' }], preview:true });
+    assert.ok(sessions[0].serverKilled);
+    assert.equal(sessions[0].calls.filter(c => c.opts.background).length, 2);
+    sessions[0].scripts = {test:'vitest'};
+    assert.equal((await work({preview:true})).status,400);
     await work({ files:[] });
     assert.ok(sessions[0].calls.some(({cmd}) => cmd.includes('restore --source=HEAD')));
     await post('/sandbox/stop',{key:a.key});

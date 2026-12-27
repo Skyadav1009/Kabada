@@ -1,20 +1,34 @@
-import { Container, ContainerSummary, FileMeta, Message, Clipboard, GitHubImportResult, GitHubRepoInfo, GitHubCommitResult } from '../types';
+import { Container, ContainerSummary, FileMeta, Message, Clipboard, GitHubImportResult, GitHubRepoInfo, GitHubCommitResult, GitHubBatchCommitResult } from '../types';
 
 // Use environment variable for API base URL, fallback to production
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-//checkk
+// Short-lived, per-container credentials live only in this page. Download
+// tickets are read-only, so links never include a write-capable session.
+type Session = { access: string; download: string };
+const sessions = new Map<string, Session>();
+export const containerAccess = (id: string) => sessions.get(id)?.access;
+const sessionHeaders = (id: string): Record<string, string> => {
+  const token = containerAccess(id);
+  return token ? { 'X-Container-Access': token } : {};
+};
+const ticket = (id: string) => {
+  const key = sessions.get(id)?.download;
+  return key ? '?ticket=' + encodeURIComponent(key) : '';
+};
 // Helper for API calls with improved error handling
 async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
+  const id = endpoint.match(/^\/containers\/([a-f0-9]+)(?:\/|$)/i)?.[1];
 
   try {
     const response = await fetch(url, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...id && sessionHeaders(id),
         ...options.headers,
       },
     });
@@ -24,7 +38,13 @@ async function apiRequest<T>(
       throw new Error(error.error || `Request failed with status ${response.status}`);
     }
 
-    return response.json();
+    const payload = await response.json();
+    if (payload?.session?.access && (id || payload.id)) {
+      sessions.set(id || payload.id, payload.session);
+      delete payload.session;
+    }
+    if (options.method === 'DELETE' && endpoint === '/containers/' + id && id) sessions.delete(id);
+    return payload;
   } catch (error) {
     if (error instanceof TypeError && error.message === 'Failed to fetch') {
       throw new Error('Unable to connect to server. Please check your internet connection.');
@@ -72,26 +92,10 @@ export const getRecentContainers = async (): Promise<ContainerSummary[]> => {
   return data;
 };
 
-// Verify password and get container
-export const verifyPassword = async (id: string, password: string): Promise<boolean> => {
-  try {
-    await apiRequest<Container>(`/containers/${id}/verify`, {
-      method: 'POST',
-      body: JSON.stringify({ password }),
-    });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 // Get container by ID (after password verification)
-export const getContainerById = async (id: string, adminPassword?: string): Promise<Container | null> => {
+export const getContainerById = async (id: string): Promise<Container | null> => {
   try {
-    const headers: Record<string, string> = {};
-    if (adminPassword) headers['x-admin-password'] = adminPassword;
-
-    const data = await apiRequest<Container>(`/containers/${id}`, { headers });
+    const data = await apiRequest<Container>('/containers/' + id);
     return data;
   } catch {
     return null;
@@ -114,27 +118,13 @@ export interface ContainerInfo {
   } | null;
 }
 
-export const getContainerInfo = async (id: string): Promise<ContainerInfo | null> => {
-  try {
-    const data = await apiRequest<ContainerInfo>(`/containers/${id}/info`);
-    return data;
-  } catch {
-    return null;
-  }
-};
+export const getContainerInfo = (id: string) => apiRequest<ContainerInfo>('/containers/' + id + '/info');
 
-// Unlock container (verify + get)
-export const unlockContainer = async (id: string, password: string): Promise<Container | null> => {
-  try {
-    const data = await apiRequest<Container>(`/containers/${id}/verify`, {
-      method: 'POST',
-      body: JSON.stringify({ password }),
-    });
-    return data;
-  } catch {
-    return null;
-  }
-};
+export const unlockContainer = (id: string, password: string) =>
+  apiRequest<Container>('/containers/' + id + '/verify', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
 
 // Update text content (legacy)
 export const updateContainerText = async (id: string, text: string): Promise<void> => {
@@ -145,13 +135,10 @@ export const updateContainerText = async (id: string, text: string): Promise<voi
 };
 
 // Update Webhook URL
-export const updateWebhookUrl = async (id: string, webhookUrl: string, adminPassword?: string): Promise<{ success: boolean; webhookUrl: string }> => {
-  const headers: Record<string, string> = {};
-  if (adminPassword) headers['x-admin-password'] = adminPassword;
+export const updateWebhookUrl = async (id: string, webhookUrl: string): Promise<{ success: boolean; webhookUrl: string }> => {
 
   const data = await apiRequest<{ success: boolean; webhookUrl: string }>(`/containers/${id}/webhook`, {
     method: 'PUT',
-    headers,
     body: JSON.stringify({ webhookUrl }),
   });
   return data;
@@ -166,14 +153,10 @@ export const getClipboards = async (containerId: string): Promise<Clipboard[]> =
 export const createClipboard = async (
   containerId: string,
   name: string,
-  adminPassword?: string
 ): Promise<Clipboard> => {
-  const headers: Record<string, string> = {};
-  if (adminPassword) headers['x-admin-password'] = adminPassword;
 
   const data = await apiRequest<Clipboard>(`/containers/${containerId}/clipboards`, {
     method: 'POST',
-    headers,
     body: JSON.stringify({ name }),
   });
   return data;
@@ -183,16 +166,12 @@ export const updateClipboard = async (
   containerId: string,
   clipboardId: string,
   updates: { name?: string; content?: string; pinned?: boolean },
-  adminPassword?: string
 ): Promise<Clipboard> => {
-  const headers: Record<string, string> = {};
-  if (adminPassword) headers['x-admin-password'] = adminPassword;
 
   const data = await apiRequest<{ success: boolean; clipboard: Clipboard }>(
     `/containers/${containerId}/clipboards/${clipboardId}`,
     {
       method: 'PUT',
-      headers,
       body: JSON.stringify(updates),
     }
   );
@@ -202,14 +181,10 @@ export const updateClipboard = async (
 export const deleteClipboard = async (
   containerId: string,
   clipboardId: string,
-  adminPassword?: string
 ): Promise<void> => {
-  const headers: Record<string, string> = {};
-  if (adminPassword) headers['x-admin-password'] = adminPassword;
 
   await apiRequest<{ success: boolean }>(`/containers/${containerId}/clipboards/${clipboardId}`, {
     method: 'DELETE',
-    headers,
   });
 };
 
@@ -217,15 +192,14 @@ export const deleteClipboard = async (
 export const addFileToContainer = async (
   id: string,
   file: File,
-  adminPassword?: string,
   relativePath?: string
 ): Promise<FileMeta> => {
   const formData = new FormData();
   formData.append('file', file);
-  if (adminPassword) formData.append('x-admin-password', adminPassword);
   if (relativePath) formData.append('relativePath', relativePath);
 
   const response = await fetch(`${API_BASE}/containers/${id}/files`, {
+      headers: sessionHeaders(id),
     method: 'POST',
     body: formData,
   });
@@ -242,17 +216,16 @@ export const addFileToContainer = async (
 export const addFilesToContainer = async (
   id: string,
   files: File[],
-  adminPassword?: string,
   relativePaths?: string[]
 ): Promise<FileMeta[]> => {
   const formData = new FormData();
   files.forEach(file => formData.append('files', file));
-  if (adminPassword) formData.append('x-admin-password', adminPassword);
   if (relativePaths && relativePaths.length > 0) {
     formData.append('relativePaths', JSON.stringify(relativePaths));
   }
 
   const response = await fetch(`${API_BASE}/containers/${id}/files/multiple`, {
+      headers: sessionHeaders(id),
     method: 'POST',
     body: formData,
   });
@@ -271,7 +244,6 @@ export const addFileWithProgress = async (
   id: string,
   file: File,
   onProgress: (percent: number) => void,
-  adminPassword?: string,
   relativePath?: string
 ): Promise<FileMeta> => {
   const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB chunks
@@ -282,10 +254,10 @@ export const addFileWithProgress = async (
   if (totalChunks <= 1) {
     const formData = new FormData();
     formData.append('file', file);
-    if (adminPassword) formData.append('x-admin-password', adminPassword);
     if (relativePath) formData.append('relativePath', relativePath);
 
     const response = await fetch(`${API_BASE}/containers/${id}/files`, {
+      headers: sessionHeaders(id),
       method: 'POST',
       body: formData,
     });
@@ -311,10 +283,10 @@ export const addFileWithProgress = async (
     formData.append('filename', file.name);
     formData.append('fileType', file.type);
     formData.append('fileSize', file.size.toString());
-    if (adminPassword) formData.append('x-admin-password', adminPassword);
     if (relativePath) formData.append('relativePath', relativePath);
 
     const response = await fetch(`${API_BASE}/containers/${id}/files/chunk`, {
+      headers: sessionHeaders(id),
       method: 'POST',
       body: formData,
     });
@@ -340,25 +312,21 @@ export const addFileWithProgress = async (
 export const removeFileFromContainer = async (
   containerId: string,
   fileId: string,
-  adminPassword?: string
 ): Promise<void> => {
-  const headers: Record<string, string> = {};
-  if (adminPassword) headers['x-admin-password'] = adminPassword;
 
   await apiRequest<{ success: boolean }>(`/containers/${containerId}/files/${fileId}`, {
     method: 'DELETE',
-    headers,
   });
 };
 
 // Get download URL for a file
 export const getFileDownloadUrl = (containerId: string, fileId: string, download: boolean = false): string => {
-  return `${API_BASE}/containers/${containerId}/files/${fileId}/download${download ? '?download=1' : ''}`;
+  return `${API_BASE}/containers/${containerId}/files/${fileId}/download${ticket(containerId)}${download ? (ticket(containerId) ? '&' : '?') + 'download=1' : ''}`;
 };
 
 // Get download-all ZIP URL
 export const getDownloadAllUrl = (containerId: string): string => {
-  return `${API_BASE}/containers/${containerId}/files/download-all`;
+  return `${API_BASE}/containers/${containerId}/files/download-all${ticket(containerId)}`;
 };
 
 // Get messages for a container
@@ -387,6 +355,7 @@ export const uploadChatImage = async (containerId: string, file: File): Promise<
   formData.append('image', file);
 
   const response = await fetch(`${API_BASE}/containers/${containerId}/messages/image`, {
+      headers: sessionHeaders(containerId),
     method: 'POST',
     body: formData,
   });
@@ -408,7 +377,8 @@ export const getUploadedImageUrl = (imageUrl: string): string => {
   // Convert relative API path to full URL using the same base as API
   // API_BASE is like 'https://quickshare-1-9gjk.onrender.com/api', we need the origin
   const baseUrl = API_BASE.replace('/api', '');
-  return `${baseUrl}${imageUrl}`;
+  const id = imageUrl.match(/^\/api\/containers\/([a-f0-9]+)\/uploads\//i)?.[1];
+  return baseUrl + imageUrl + (id ? ticket(id) : '');
 };
 
 // --- SUPER ADMIN APIs ---
@@ -475,11 +445,26 @@ export const commitToGitHub = async (
   filePath: string,
   content: string,
   commitMessage: string,
-  token: string
+  token: string,
+  expectedSha?: string | null
 ): Promise<GitHubCommitResult> => {
   return await apiRequest<GitHubCommitResult>('/github/commit', {
     method: 'POST',
-    body: JSON.stringify({ owner, repo, branch, filePath, content, commitMessage, token }),
+    body: JSON.stringify({ owner, repo, branch, filePath, content, commitMessage, token, expectedSha }),
+  });
+};
+
+export const commitBatchToGitHub = async (
+  owner: string,
+  repo: string,
+  branch: string,
+  files: { path: string; content: string; expectedSha?: string | null }[],
+  commitMessage: string,
+  token: string
+): Promise<GitHubBatchCommitResult> => {
+  return await apiRequest<GitHubBatchCommitResult>('/github/commit-batch', {
+    method: 'POST',
+    body: JSON.stringify({ owner, repo, branch, files, commitMessage, token }),
   });
 };
 
@@ -512,5 +497,5 @@ export const runCloud = (
 });
 
 export const stopCloudSandbox = (key: string) => apiRequest('/sandbox/stop', {
-  method: 'POST', redirect: 'error', body: JSON.stringify({ key }),
+  method: 'POST', keepalive: true, redirect: 'error', body: JSON.stringify({ key }),
 });

@@ -95,6 +95,7 @@ export async function runTask(t: Task) {
     const checks = new Map<string, { revision: number; exitCode: number }>();
     let revision = 0;
     let askedForEvidence = false;
+    let lastFailure = '';
     let native = t.native && settings.context;
     let capacity = t.capacity;
     let chunk = Math.min(48000, Math.floor(capacity * .35));
@@ -119,7 +120,8 @@ export async function runTask(t: Task) {
     };
     async function execute(a: Action) {
         if (!a || typeof a.op !== 'string') throw new Error('Invalid workspace action.');
-        const { op, path = '', offset = 0, query = '' } = a;
+        const { op, offset = 0, query = '' } = a;
+        const path = op === 'run' && a.path === '.' ? '' : a.path ?? '';
         if (!settings.context || typeof path !== 'string' || typeof query !== 'string' ||
             !Number.isSafeInteger(offset) || offset < 0 || (path && !safePath(path))) throw new Error('Invalid tool input.');
         if (op === 'list') {
@@ -137,7 +139,8 @@ export async function runTask(t: Task) {
             if (!query.trim()) throw new Error('Search requires literal text.');
             const candidates = [...files].filter(p => p.startsWith(path) && !/(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)|\.min\./.test(p));
             const matches: string[] = [];
-            let i = offset, skipped = 0;
+            const skippedFiles: string[] = [];
+            let i = offset;
             const needle = query.toLowerCase();
             while (i < candidates.length && matches.length < 40) {
                 t.signal.throwIfAborted();
@@ -152,11 +155,11 @@ export async function runTask(t: Task) {
                             matches.push(file + ':' + (n + 1) + ': ' + lines[n].slice(Math.max(0, at - 80), at + 180));
                             count++;
                         }
-                    } catch { skipped++; }
+                    } catch { skippedFiles.push(file); }
                 }));
                 i += batch.length;
             }
-            return JSON.stringify({ matches, skipped, next: i < candidates.length ? i : null });
+            return JSON.stringify({ matches, skipped: skippedFiles.length, skippedFiles: skippedFiles.slice(0, 10), next: i < candidates.length ? i : null });
         }
         if (!writable) throw new Error('Read-only mode.');
         if (op === 'run') return run(a.command || '', path === '.' ? '' : path);
@@ -211,7 +214,7 @@ export async function runTask(t: Task) {
             try {
                 const { scripts = {} } = JSON.parse(await read(manifest));
                 for (const command of ['typecheck', 'test', 'build']) {
-                    if (scripts[command] && !scripts[command].includes('no test specified')) {
+                    if (typeof scripts[command] === 'string' && !scripts[command].includes('no test specified')) {
                         pending.set((dir || '.') + ' / ' + command, [command, dir]);
                     }
                 }
@@ -228,7 +231,8 @@ export async function runTask(t: Task) {
                 pending.set(name, [command, dir === '.' ? '' : dir]);
             }
         }
-        let failed = false;
+        // Explicit checks may already have run against this revision.
+        let failed = [...checks.values()].some(check => check.revision === revision && check.exitCode !== 0);
         for (const [name, [command, dir]] of pending) {
             if (checks.get(name)?.revision === revision) continue;
             t.signal.throwIfAborted();
@@ -300,6 +304,12 @@ export async function runTask(t: Task) {
                 continue;
             }
             if (await verify()) {
+                const failure = JSON.stringify([revision, [...checks]]);
+                if (failure === lastFailure) {
+                    reply = 'Verification failed. Review the failed checks before pushing.';
+                    break;
+                }
+                lastFailure = failure;
                 record('Verification failed', 'Read the failing output, fix the code and rerun checks.');
                 continue;
             }

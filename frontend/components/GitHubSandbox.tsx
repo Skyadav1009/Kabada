@@ -1,13 +1,16 @@
 import ChangePreview from './ChangePreview';
 import TaskControls from './TaskControls';
+import AgentMessageContent from './AgentMessageContent';
+import CodeEditor from './CodeEditor';
+import DiffViewer, { type DiffFileEntry } from './DiffViewer';
 import { runTask, safePath, type Settings, type Draft } from '../services/workspaceAgent';
 import { restoreConnection, loadChat, saveChat, removeChat } from '../services/savedConnections';
 import AgentConnections from './AgentConnections';
-import { newConnection, ready, type Connection } from '../services/agentCatalog';
+import { newConnection, providers, ready, type Connection } from '../services/agentCatalog';
 import { modelProfile, prepareChrome, requestStep } from '../services/agent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, CloudSandboxInfo } from '../types';
-import { getContainerById, getFileDownloadUrl, commitToGitHub, saveGitHubContainer, deleteContainer, runCloud, stopCloudSandbox } from '../services/storageService';
+import { getContainerById, getFileDownloadUrl, commitToGitHub, commitBatchToGitHub, saveGitHubContainer, deleteContainer, runCloud, stopCloudSandbox } from '../services/storageService';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -18,7 +21,7 @@ import {
     Share2, Play, Square, Terminal, Eye, GripHorizontal,
     RefreshCw, Loader2, AlertCircle, Edit3, Save, GitCommit,
     Key, MessageSquare, Bot, Send, Sparkles, FileEdit, FilePlus,
-    Zap, Trash2, Lock
+    Zap, Trash2, Lock, MoreVertical, Search, WrapText, Undo2, KeyRound, ChevronDown as ChevronDownIcon, ArrowUp, AtSign, RotateCcw, FileDiff, Wrench
 } from 'lucide-react';
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -33,6 +36,7 @@ interface TreeNode {
 
 interface GitHubSandboxProps {
     importResult: GitHubImportResult;
+    initialContainer?: Container | null;
     onClose: () => void;
 }
 
@@ -171,53 +175,45 @@ function formatFileSize(bytes: number): string {
 
 // ─── Simple syntax highlighting ──────────────────────────────────────
 
-function highlightCode(code: string, language: string): string {
-    const jsKeywords = /\b(const|let|var|function|return|if|else|for|while|class|import|export|from|default|new|this|async|await|try|catch|throw|typeof|instanceof|null|undefined|true|false|switch|case|break|continue|do|yield|of|in)\b/g;
-    const pyKeywords = /\b(def|class|return|if|elif|else|for|while|import|from|as|try|except|raise|with|yield|lambda|None|True|False|and|or|not|in|is|pass|break|continue|global|nonlocal)\b/g;
+function highlightCode(code: string, language: string): React.ReactNode {
+    const jsKeywords = /\b(const|let|var|function|return|if|else|for|while|class|import|export|from|default|new|this|async|await|try|catch|throw|typeof|instanceof|null|undefined|true|false|switch|case|break|continue|do|yield|of|in)\b/;
+    const pyKeywords = /\b(def|class|return|if|elif|else|for|while|import|from|as|try|except|raise|with|yield|lambda|None|True|False|and|or|not|in|is|pass|break|continue|global|nonlocal)\b/;
 
-    let escaped = code
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-
-    if (['javascript', 'typescript'].includes(language)) {
-        escaped = escaped.replace(/(["'`])(?:(?!\1|\\).|\\.)*\1/g, '<span style="color:#a5d6a7">$&</span>');
-        escaped = escaped.replace(/(\/\/.*$)/gm, '<span style="color:#6a737d">$&</span>');
-        escaped = escaped.replace(jsKeywords, '<span style="color:#c792ea">$&</span>');
-        escaped = escaped.replace(/\b(\d+\.?\d*)\b/g, '<span style="color:#f78c6c">$&</span>');
-    } else if (language === 'python') {
-        escaped = escaped.replace(/(["'])(?:(?!\1|\\).|\\.)*\1/g, '<span style="color:#a5d6a7">$&</span>');
-        escaped = escaped.replace(/(#.*$)/gm, '<span style="color:#6a737d">$&</span>');
-        escaped = escaped.replace(pyKeywords, '<span style="color:#c792ea">$&</span>');
-        escaped = escaped.replace(/\b(\d+\.?\d*)\b/g, '<span style="color:#f78c6c">$&</span>');
-    } else if (language === 'json') {
-        escaped = escaped.replace(/("(?:[^"\\]|\\.)*")\s*:/g, '<span style="color:#82aaff">$1</span>:');
-        escaped = escaped.replace(/:\s*("(?:[^"\\]|\\.)*")/g, ': <span style="color:#a5d6a7">$1</span>');
-        escaped = escaped.replace(/\b(true|false|null)\b/g, '<span style="color:#c792ea">$&</span>');
-        escaped = escaped.replace(/\b(\d+\.?\d*)\b/g, '<span style="color:#f78c6c">$&</span>');
-    } else if (['html', 'xml', 'svg'].includes(language)) {
-        escaped = escaped.replace(/(&lt;\/?[a-zA-Z][a-zA-Z0-9-]*)/g, '<span style="color:#f07178">$&</span>');
-        escaped = escaped.replace(/([a-zA-Z-]+)=/g, '<span style="color:#ffcb6b">$1</span>=');
-    } else if (language === 'css' || language === 'scss') {
-        escaped = escaped.replace(/([.#][a-zA-Z_-][\w-]*)/g, '<span style="color:#ffcb6b">$&</span>');
-        escaped = escaped.replace(/([\w-]+)\s*:/g, '<span style="color:#82aaff">$1</span>:');
+    const python = language === 'python';
+    const markup = ['html','xml','svg'].includes(language);
+    if (code.length > 4000 || (!python && !markup && !['javascript','typescript','json','css','scss'].includes(language))) return code;
+    const parts: React.ReactNode[] = [];
+    const pattern = python ? /#.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\w+\b/g
+        : markup ? /<!--[\s\S]*?-->|<\/?[\w-]+|[\w-]+(?==)|"[^"]*"|'[^']*'/g
+        : /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60|\b\w+\b/g;
+    let pos = 0;
+    for (const match of code.matchAll(pattern)) {
+        const token = match[0];
+        const color = /^["'\x60]/.test(token) ? '#a5d6a7'
+            : markup ? (token.startsWith('<') ? '#f07178' : '#ffcb6b')
+            : /^[#\/]/.test(token) ? '#6a737d'
+            : /^\d+$/.test(token) ? '#f78c6c'
+            : (python ? pyKeywords : jsKeywords).test(token) ? '#c792ea' : '';
+        if (!color) continue;
+        parts.push(code.slice(pos, match.index), <span key={match.index} style={{ color }}>{token}</span>);
+        pos = match.index! + token.length;
     }
-
-    return escaped;
+    parts.push(code.slice(pos));
+    return parts;
 }
-
-// ─── TreeItem Component ──────────────────────────────────────────────
 
 const TreeItem: React.FC<{
     node: TreeNode;
     depth: number;
     selectedPath: string | null;
     expandedDirs: Set<string>;
+    modifiedFiles: Set<string>;
     onToggleDir: (path: string) => void;
     onSelectFile: (node: TreeNode) => void;
-}> = ({ node, depth, selectedPath, expandedDirs, onToggleDir, onSelectFile }) => {
+}> = ({ node, depth, selectedPath, expandedDirs, modifiedFiles, onToggleDir, onSelectFile }) => {
     const isExpanded = expandedDirs.has(node.path);
     const isSelected = selectedPath === node.path;
+    const isModified = !node.isDir && modifiedFiles.has(node.path);
 
     const handleClick = () => {
         if (node.isDir) {
@@ -231,16 +227,16 @@ const TreeItem: React.FC<{
         <>
             <div
                 onClick={handleClick}
-                className={`flex items-center gap-1.5 px-2 py-1 cursor-pointer text-sm transition-colors hover:bg-zinc-700/50 ${isSelected ? 'bg-amber-500/15 text-amber-300' : 'text-zinc-300'
+                className={`flex items-center gap-2 px-2.5 py-2.5 md:py-1 min-h-[42px] md:min-h-0 cursor-pointer text-sm transition-colors hover:bg-zinc-700/50 active:bg-zinc-700/70 ${isSelected ? 'bg-amber-500/15 text-amber-300' : 'text-zinc-300'
                     }`}
-                style={{ paddingLeft: `${depth * 16 + 8}px` }}
+                style={{ paddingLeft: `${depth * 14 + 10}px` }}
             >
                 {node.isDir ? (
                     <>
                         {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5 text-zinc-500 flex-shrink-0" />
+                            <ChevronDown className="h-4 w-4 md:h-3.5 md:w-3.5 text-zinc-500 flex-shrink-0" />
                         ) : (
-                            <ChevronRight className="h-3.5 w-3.5 text-zinc-500 flex-shrink-0" />
+                            <ChevronRight className="h-4 w-4 md:h-3.5 md:w-3.5 text-zinc-500 flex-shrink-0" />
                         )}
                         {isExpanded ? (
                             <FolderOpen className="h-4 w-4 text-amber-500 flex-shrink-0" />
@@ -250,11 +246,14 @@ const TreeItem: React.FC<{
                     </>
                 ) : (
                     <>
-                        <span className="w-3.5 flex-shrink-0" />
+                        <span className="w-4 md:w-3.5 flex-shrink-0" />
                         {getFileIcon(node.name)}
                     </>
                 )}
-                <span className="truncate">{node.name}</span>
+                <span className="truncate flex-1 min-w-0">{node.name}</span>
+                {isModified && (
+                    <span className="h-2 w-2 rounded-full bg-amber-400 flex-shrink-0" title="Modified" />
+                )}
             </div>
             {node.isDir && isExpanded && (
                 <div>
@@ -265,6 +264,7 @@ const TreeItem: React.FC<{
                             depth={depth + 1}
                             selectedPath={selectedPath}
                             expandedDirs={expandedDirs}
+                            modifiedFiles={modifiedFiles}
                             onToggleDir={onToggleDir}
                             onSelectFile={onSelectFile}
                         />
@@ -277,29 +277,54 @@ const TreeItem: React.FC<{
 
 // ─── Main Component ──────────────────────────────────────────────────
 
-const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) => {
+const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialContainer, onClose }) => {
     const [container, setContainer] = useState<Container | null>(null);
     const [loading, setLoading] = useState(true);
     const [selectedFile, setSelectedFile] = useState<TreeNode | null>(null);
     const [fileContent, setFileContent] = useState<string>('');
+    const [loadFailed, setLoadFailed] = useState(false);
     const [fileLoading, setFileLoading] = useState(false);
     const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
     const [copied, setCopied] = useState(false);
     const [showSidebar, setShowSidebar] = useState(false);
+    const [fileSearch, setFileSearch] = useState('');
+    const [wordWrap, setWordWrap] = useState(true);
+    const [showMobileMenu, setShowMobileMenu] = useState(false);
+    const [openAgentDrawer, setOpenAgentDrawer] = useState<'none' | 'provider' | 'settings'>('none');
+    const [copiedReplyIdx, setCopiedReplyIdx] = useState<number | null>(null);
     const [error, setError] = useState<string>('');
 
     // Edit & Push state
     const [isEditing, setIsEditing] = useState(false);
     const [editedContent, setEditedContent] = useState<string>('');
-    const [modifiedFiles, setModifiedFiles] = useState<Set<string>>(new Set());
+    const recoveryKey = 'kabada-workspace:' + importResult.containerId;
+    const [recovery] = useState(() => {
+        const readEntries = (pairs: unknown) => new Map<string, string>(
+            Array.isArray(pairs) ? pairs.filter(p => Array.isArray(p) && safePath(p[0]) && typeof p[1] === 'string') : []
+        );
+        try {
+            const data = JSON.parse(sessionStorage.getItem(recoveryKey) || '{}');
+            return { drafts: readEntries(data.drafts), pushed: readEntries(data.pushed), shas: readEntries(data.shas) };
+        } catch {
+            return { drafts: readEntries([]), pushed: readEntries([]), shas: readEntries([]) };
+        }
+    });
+    const [modifiedFiles, setModifiedFiles] = useState(() => new Set(recovery.drafts.keys()));
+    const [recoveryFailed, setRecoveryFailed] = useState(false);
     const [showCommitModal, setShowCommitModal] = useState(false);
     const [commitMessage, setCommitMessage] = useState('');
-    const [commitPath, setCommitPath] = useState('');
+    const [commitSelected, setCommitSelected] = useState<Set<string>>(new Set());
+    const [commitUrl, setCommitUrl] = useState('');
     const [githubToken, setGithubToken] = useState('');
     const [isCommitting, setIsCommitting] = useState(false);
     const [commitError, setCommitError] = useState('');
     const [commitSuccess, setCommitSuccess] = useState('');
-    const editorRef = useRef<HTMLTextAreaElement | null>(null);
+    const [showDiffViewer, setShowDiffViewer] = useState(false);
+    const [diffActivePath, setDiffActivePath] = useState('');
+    const [diffEntries, setDiffEntries] = useState<DiffFileEntry[]>([]);
+    const [lastFailedCheck, setLastFailedCheck] = useState<{ label: string; command: string; directory: string; output: string } | null>(null);
+    const [runningScript, setRunningScript] = useState<string | null>(null);
+    const [repoScripts, setRepoScripts] = useState<{ label: string; command: string; directory: string }[]>([]);
 
     // AI Agent state
     const [agentMessages, setAgentMessages] = useState<AgentMessage[]>([]);
@@ -353,8 +378,27 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     };
     const [agentStatus, setAgentStatus] = useState('');
     const activeRequest = useRef<AbortController | null>(null);
-    const drafts = useRef(new Map<string, string>());
-    const pushed = useRef(new Map<string, string>());
+    const drafts = useRef(recovery.drafts);
+    const pushed = useRef(recovery.pushed);
+    const pushedShas = useRef(recovery.shas);
+    useEffect(() => {
+        // Scoped to this tab and the project. Never include access tokens or secret files.
+        const safeEntries = (map: Map<string, string>) => [...map].filter(([path]) => safePath(path));
+        const snapshot = { drafts: safeEntries(drafts.current), pushed: safeEntries(pushed.current), shas: safeEntries(pushedShas.current) };
+        let failed = snapshot.drafts.length !== drafts.current.size;
+        try {
+            if (snapshot.drafts.length || snapshot.pushed.length) sessionStorage.setItem(recoveryKey, JSON.stringify(snapshot));
+            else sessionStorage.removeItem(recoveryKey);
+        } catch {
+            failed = true;
+            try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage disabled */ }
+        }
+        setRecoveryFailed(failed);
+        if (!failed || !modifiedFiles.size) return;
+        const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [modifiedFiles, recoveryKey]);
     const [createdFiles, setCreatedFiles] = useState<FileMeta[]>([]);
     useEffect(() => () => activeRequest.current?.abort(), []);
     const agentChatRef = useRef<HTMLDivElement | null>(null);
@@ -390,28 +434,73 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     const [deleteError, setDeleteError] = useState('');
 
     // Refs
+    const pendingLog = useRef<string[]>([]);
+    const logTerminal = (message: string) => {
+        if (terminalRef.current) terminalRef.current.writeln(message);
+        else pendingLog.current = [...pendingLog.current.slice(-49), message];
+    };
     const terminalRef = useRef<XTerm | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
     const terminalContainerRef = useRef<HTMLDivElement | null>(null);
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const mainContentRef = useRef<HTMLDivElement | null>(null);
 
-    // Check if repo has package.json
+    // Check if repo has package.json and discover safe one-tap cloud scripts
     useEffect(() => {
         if (!container?.files) return;
-        const hasPkg = container.files.some(f => {
-            const path = (f.relativePath || f.name).toLowerCase();
-            return path === 'package.json' || path.endsWith('/package.json');
+        const all = [...container.files, ...createdFiles];
+        const pkgs = all.filter(f => {
+            const p = (f.relativePath || f.name).toLowerCase();
+            return p === 'package.json' || /^[^/]+\/package\.json$/.test(p);
         });
-        setHasPackageJson(hasPkg);
-    }, [container?.files, createdFiles]);
+        setHasPackageJson(pkgs.length > 0);
+        let cancelled = false;
+        const safeNames = ['typecheck', 'test', 'build', 'lint'];
+        const discovered: { label: string; command: string; directory: string }[] = [];
+        Promise.all(pkgs.slice(0, 4).map(async f => {
+            const fullPath = f.relativePath || f.name;
+            const dir = fullPath.includes('/') ? fullPath.slice(0, fullPath.lastIndexOf('/')) : '';
+            const prefix = dir ? dir + ': ' : '';
+            let raw = drafts.current.get(fullPath) ?? pushed.current.get(fullPath) ?? agentFileCache.current.get(fullPath);
+            if (raw === undefined && !f.id.startsWith('draft:')) {
+                try {
+                    const res = await fetch(getFileDownloadUrl(container.id, f.id));
+                    if (res.ok) { raw = await res.text(); agentFileCache.current.set(fullPath, raw); }
+                } catch { /* ignore */ }
+            }
+            if (!raw) return;
+            try {
+                const { scripts = {} } = JSON.parse(raw);
+                discovered.push({ label: prefix + 'install', command: 'install', directory: dir });
+                for (const name of safeNames) {
+                    if (typeof scripts[name] === 'string' && !scripts[name].includes('no test specified')) {
+                        discovered.push({ label: prefix + name, command: name, directory: dir });
+                    }
+                }
+            } catch { /* invalid JSON */ }
+        })).then(() => {
+            if (cancelled) return;
+            if (all.some(f => (f.relativePath || f.name).toLowerCase().endsWith('.py'))) {
+                discovered.push({ label: 'pytest', command: 'pytest', directory: '' });
+            }
+            setRepoScripts(discovered);
+        });
+        return () => { cancelled = true; };
+    }, [container?.files, createdFiles, modifiedFiles]);
 
     // Load container data
     useEffect(() => {
         const loadContainer = async () => {
             try {
-                const data = await getContainerById(importResult.containerId);
+                const data = initialContainer ?? await getContainerById(importResult.containerId);
                 if (data) {
+                    const paths = new Set(data.files.map(f => f.relativePath || f.name));
+                    const restored: FileMeta[] = [];
+                    for (const [path, content] of new Map([...pushed.current, ...drafts.current])) {
+                        if (!paths.has(path)) restored.push({ id: 'draft:' + path, name: path.split('/').pop()!, relativePath: path,
+                            size: content.length, type: 'text/plain', createdAt: Date.now() });
+                    }
+                    setCreatedFiles(restored);
                     setContainer(data);
                     const firstLevelDirs = new Set<string>();
 
@@ -433,13 +522,28 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             }
         };
         loadContainer();
-    }, [importResult.containerId]);
+    }, [importResult.containerId, initialContainer]);
 
-    // Build file tree
+    // Build file tree (filtered when search query is entered)
     const fileTree = useMemo(() => {
         if (!container?.files) return [];
-        return buildFileTree([...container.files, ...createdFiles]);
-    }, [container?.files]);
+        const all = [...container.files, ...createdFiles];
+        const q = fileSearch.trim().toLowerCase();
+        const filtered = q ? all.filter(f => (f.relativePath || f.name).toLowerCase().includes(q)) : all;
+        return buildFileTree(filtered);
+    }, [container?.files, createdFiles, fileSearch]);
+
+    const effectiveExpandedDirs = useMemo(() => {
+        if (!fileSearch.trim()) return expandedDirs;
+        const auto = new Set<string>(expandedDirs);
+        const walk = (nodes: TreeNode[]) => {
+            for (const n of nodes) {
+                if (n.isDir) { auto.add(n.path); walk(n.children); }
+            }
+        };
+        walk(fileTree);
+        return auto;
+    }, [fileSearch, expandedDirs, fileTree]);
 
     // Auto-select README if it exists
     useEffect(() => {
@@ -469,6 +573,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         setEditedContent(draft ?? '');
         setFileContent('');
         setFileLoading(false);
+        setLoadFailed(false);
         if (pushed.current.has(path)) {
             setFileContent(pushed.current.get(path)!);
             return;
@@ -479,6 +584,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             return;
         }
         let cancelled = false;
+        const cached = agentFileCache.current.get(path);
+        if (cached !== undefined) {
+            setFileContent(cached);
+            return;
+        }
         setFileLoading(true);
         fetch(getFileDownloadUrl(container.id, file.id))
             .then(response => {
@@ -486,9 +596,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 return response.text();
             })
             .then(text => {
-                if (!cancelled) setFileContent(text);
+                if (!cancelled) { agentFileCache.current.set(path, text); setFileContent(text); }
             })
-            .catch(() => { if (!cancelled) setFileContent('// Error loading file content'); })
+            .catch(() => { if (!cancelled) setLoadFailed(true); })
             .finally(() => { if (!cancelled) setFileLoading(false); });
         return () => { cancelled = true; };
     }, [selectedFile, container]);
@@ -498,7 +608,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     useEffect(() => {
         if (bottomPanel !== 'terminal' || !terminalContainerRef.current) return;
         if (terminalRef.current) {
-            // Terminal already exists, just fit it
+            const element = terminalRef.current.element;
+            if (element && element.parentElement !== terminalContainerRef.current) terminalContainerRef.current.appendChild(element);
             setTimeout(() => fitAddonRef.current?.fit(), 50);
             return;
         }
@@ -539,7 +650,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         term.loadAddon(fitAddon);
         term.open(terminalContainerRef.current);
 
-        setTimeout(() => fitAddon.fit(), 50);
+        setTimeout(() => fitAddonRef.current?.fit(), 50);
 
         terminalRef.current = term;
         fitAddonRef.current = fitAddon;
@@ -555,9 +666,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             term.writeln('');
         }
 
-        return () => {
-            // Don't dispose terminal on tab switch, only on unmount
-        };
+        pendingLog.current.splice(0).forEach(line => term.writeln(line));
     }, [bottomPanel, containerStatus]);
 
     // Resize terminal on panel height change
@@ -582,6 +691,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     useEffect(() => {
         return () => {
             terminalRef.current?.dispose();
+            terminalRef.current = null;
+            fitAddonRef.current = null;
+            cloudRequest.current?.abort();
+            if (cloud.current) void stopCloudSandbox(cloud.current.key).catch(() => {});
+            cloud.current = null;
         };
     }, []);
 
@@ -597,61 +711,112 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         setPreviewUrl('');
     };
 
+    const cloudRequest = useRef<AbortController | null>(null);
+    const [syncing, setSyncing] = useState(false);
     const syncCloud = async (preview: boolean, signal?: AbortSignal, command?: string, directory?: string) => {
-        const files = overlay();
         signal?.throwIfAborted();
-        if (!cloud.current) {
-            setContainerStatus('booting');
-            setStatusMessage('Creating isolated cloud workspace…');
-            const result = await runCloud(importResult.repoInfo, undefined, files, preview, signal);
-            cloud.current = result;
-            setContainerStatus('ready');
-            setPreviewUrl(result.url);
-            if (!command) return result;
-        }
+        if (cloudRequest.current) throw new Error('Cloud workspace is busy.');
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        signal?.addEventListener('abort', cancel, { once: true });
+        cloudRequest.current = controller;
+        setSyncing(true);
         try {
-            const result = await runCloud(importResult.repoInfo, cloud.current.key, files, preview, signal, command, directory);
+            const files = overlay();
+            if (!cloud.current) {
+                setContainerStatus('booting');
+                setStatusMessage('Creating isolated cloud workspace…');
+                const result = await runCloud(importResult.repoInfo, undefined, files, preview, controller.signal);
+                cloud.current = result;
+                controller.signal.throwIfAborted();
+                setContainerStatus('ready');
+                setPreviewUrl(result.url);
+                if (!command) return result;
+            }
+            const result = await runCloud(importResult.repoInfo, cloud.current.key, files, preview, controller.signal, command, directory);
+            controller.signal.throwIfAborted();
             cloud.current = result;
             setPreviewUrl(result.url);
             if (preview && iframeRef.current && result.url) iframeRef.current.src = result.url;
             return result;
         } catch (error) {
-            if (signal?.aborted || (error instanceof Error && error.message.includes('session expired'))) resetCloud();
+            if (!cloud.current || (error instanceof Error && error.message.includes('session expired'))) resetCloud();
             throw error;
+        } finally {
+            signal?.removeEventListener('abort', cancel);
+            cloudRequest.current = null;
+            setSyncing(false);
         }
     };
 
     const startCloudSandboxFlow = async () => {
-        if (agentLoading || !['idle', 'ready'].includes(containerStatus)) return;
+        if (agentLoading || syncing || !['idle', 'ready'].includes(containerStatus)) return;
         setBottomPanel('terminal');
-        terminalRef.current?.writeln('Starting preview with current drafts…');
+        logTerminal('Starting preview with current drafts…');
         try {
             const result = await syncCloud(true);
             setStatusMessage('Cloud preview running');
             setBottomPanel('preview');
-            terminalRef.current?.writeln('Preview: ' + result.url);
+            logTerminal('Preview: ' + result.url);
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to start cloud sandbox';
             setContainerStatus(cloud.current ? 'ready' : 'error');
             setStatusMessage(message);
-            terminalRef.current?.writeln(message);
+            logTerminal(message);
         }
     };
 
     const stopCloudSandboxFlow = async () => {
-        if (!cloud.current || agentLoading) return;
+        if (!cloud.current || agentLoading || syncing) return;
         setContainerStatus('stopping');
         try {
             await stopCloudSandbox(cloud.current.key);
             resetCloud();
-            terminalRef.current?.writeln('Cloud workspace stopped.');
+            logTerminal('Cloud workspace stopped.');
         } catch (error) {
             if (error instanceof Error && error.message.includes('session expired')) resetCloud();
             else {
                 setContainerStatus('ready');
-                terminalRef.current?.writeln('Unable to stop sandbox. Please retry.');
+                logTerminal('Unable to stop sandbox. Please retry.');
             }
         }
+    };
+
+    const runScriptInCloud = async (script: { label: string; command: string; directory: string }) => {
+        if (agentLoading || syncing || runningScript || containerStatus === 'booting' || containerStatus === 'stopping') return;
+        setBottomPanel('terminal');
+        setRunningScript(script.label);
+        setLastFailedCheck(null);
+        logTerminal(`\r\n\x1b[1;33m$ ${script.command}\x1b[0m [90m(${script.directory || '.'})\x1b[0m`);
+        try {
+            const result = await syncCloud(false, undefined, script.command, script.directory);
+            const out = result.output || '';
+            if (out) logTerminal(out.replace(/\n/g, '\r\n'));
+            if ((result.exitCode ?? 0) === 0) {
+                logTerminal('\x1b[1;32m✓ Passed\x1b[0m');
+            } else {
+                logTerminal(`\x1b[1;31m✗ Failed (exit ${result.exitCode ?? 1})\x1b[0m`);
+                setLastFailedCheck({ label: script.label, command: script.command, directory: script.directory, output: out.slice(-4000) });
+            }
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Script execution failed';
+            logTerminal('\x1b[1;31m' + msg + '\x1b[0m');
+            setLastFailedCheck({ label: script.label, command: script.command, directory: script.directory, output: msg });
+            setContainerStatus(cloud.current ? 'ready' : 'error');
+            setStatusMessage(msg);
+        } finally {
+            setRunningScript(null);
+        }
+    };
+
+    const fixErrorWithAI = () => {
+        if (!lastFailedCheck) return;
+        setShowSidebar(false);
+        setShowMobileMenu(false);
+        setShowAgentPanel(true);
+        setOpenAgentDrawer('none');
+        setSettings(prev => ({ ...prev, mode: 'agent', context: true }));
+        setAgentInput(`Fix the failing check "${lastFailedCheck.label}" (command: ${lastFailedCheck.command} in ${lastFailedCheck.directory || '.'}):\n\n\`\`\`\n${lastFailedCheck.output}\n\`\`\``);
     };
 
     const handleToggleDir = useCallback((path: string) => {
@@ -673,104 +838,166 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
         if (isEditing && selectedFile && modifiedFiles.has(selectedFile.path)) {
             drafts.current.set(selectedFile.path, editedContent);
+            setModifiedFiles(new Set(drafts.current.keys()));
         }
         setIsEditing(false);
         setSelectedFile(node);
         if (window.innerWidth < 768) {
             setShowSidebar(false);
+            setBottomPanel(null);
         }
     }, [isEditing, selectedFile, modifiedFiles, editedContent]);
 
     // ─── Edit & Push handlers ────────────────────────────────────────
 
+    const revertFile = useCallback((path: string) => {
+        if (activeRequest.current) return;
+        invalidateUndo();
+        drafts.current.delete(path);
+        const isDraftOnly = !pushed.current.has(path) && createdFiles.some(f => f.relativePath === path);
+        if (isDraftOnly) {
+            setCreatedFiles(prev => prev.filter(file => file.relativePath !== path));
+            if (selectedFile?.path === path) setSelectedFile(null);
+        } else if (selectedFile?.path === path) {
+            setIsEditing(false);
+            setEditedContent(fileContent);
+        }
+        setModifiedFiles(new Set(drafts.current.keys()));
+        setCommitSelected(prev => {
+            const next = new Set(prev);
+            next.delete(path);
+            return next;
+        });
+        setDiffEntries(prev => {
+            const next = prev.filter(e => e.path !== path);
+            if (next.length === 0) setShowDiffViewer(false);
+            else if (diffActivePath === path) setDiffActivePath(next[0].path);
+            return next;
+        });
+    }, [createdFiles, selectedFile, fileContent, diffActivePath]);
+
+    const openDiffViewer = useCallback(async (targetPath?: string) => {
+        if (!container || !modifiedFiles.size) return;
+        const paths = [...modifiedFiles];
+        const byPath = new Map([...container.files, ...createdFiles].map(f => [f.relativePath || f.name, f]));
+        const entries: DiffFileEntry[] = [];
+        for (const filePath of paths) {
+            const modified = drafts.current.get(filePath) ?? '';
+            const file = byPath.get(filePath);
+            const isNew = Boolean(file?.id.startsWith('draft:') && !pushed.current.has(filePath));
+            let original = '';
+            if (!isNew) {
+                original = pushed.current.get(filePath) ?? agentFileCache.current.get(filePath) ?? '';
+                if (!original && file) {
+                    try {
+                        const res = await fetch(getFileDownloadUrl(container.id, file.id));
+                        if (res.ok) {
+                            original = await res.text();
+                            agentFileCache.current.set(filePath, original);
+                        }
+                    } catch { /* fallback empty */ }
+                }
+            }
+            entries.push({ path: filePath, original, modified, isNew });
+        }
+        setDiffEntries(entries);
+        setDiffActivePath(targetPath && paths.includes(targetPath) ? targetPath : paths[0]);
+        setShowDiffViewer(true);
+    }, [container, createdFiles, modifiedFiles]);
+
     const handleToggleEdit = useCallback(() => {
         if (activeRequest.current) return;
         if (!isEditing) {
-            // Enter edit mode
             setEditedContent(fileContent);
             setIsEditing(true);
-            setTimeout(() => editorRef.current?.focus(), 50);
         } else {
-            // Exit edit mode
             if (selectedFile && modifiedFiles.has(selectedFile.path)) {
-                const confirm = window.confirm('Discard unsaved changes?');
-                if (!confirm) return;
-                invalidateUndo();
-                drafts.current.delete(selectedFile.path);
-                if (!pushed.current.has(selectedFile.path) && selectedFile.file?.id.startsWith('draft:')) {
-                    setCreatedFiles(prev => prev.filter(file => file.relativePath !== selectedFile.path));
-                    setSelectedFile(null);
-                }
-                // Revert: remove from modified set
-                setModifiedFiles(prev => {
-                    const next = new Set(prev);
-                    next.delete(selectedFile.path);
-                    return next;
-                });
+                if (!window.confirm('Discard unsaved changes?')) return;
+                revertFile(selectedFile.path);
+                return;
             }
             setIsEditing(false);
         }
-    }, [isEditing, fileContent, selectedFile, modifiedFiles]);
+    }, [isEditing, fileContent, selectedFile, modifiedFiles, revertFile]);
 
-    const handleEditorChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
-        const newContent = e.target.value;
-        setEditedContent(newContent);
-        if (selectedFile) {
-            invalidateUndo();
-            if (newContent === fileContent) drafts.current.delete(selectedFile.path);
-            else drafts.current.set(selectedFile.path, newContent);
-            if (newContent !== fileContent) {
-                setModifiedFiles(prev => {
-                    const next = new Set(prev);
-                    next.add(selectedFile.path);
-                    return next;
-                });
-            } else {
-                setModifiedFiles(prev => {
-                    const next = new Set(prev);
-                    next.delete(selectedFile.path);
-                    return next;
-                });
-            }
-        }
-    }, [selectedFile, fileContent]);
+    const updateDraft = useCallback((content: string) => {
+        if (!selectedFile || activeRequest.current) return;
+        invalidateUndo();
+        setEditedContent(content);
+        const { path } = selectedFile;
+        const changed = content !== fileContent || loadFailed ||
+            (selectedFile.file?.id.startsWith('draft:') && !pushed.current.has(path));
+        if (changed) drafts.current.set(path, content);
+        else drafts.current.delete(path);
+        setModifiedFiles(new Set(drafts.current.keys()));
+    }, [selectedFile, fileContent, loadFailed]);
 
     const handleOpenCommitModal = useCallback(() => {
         if (activeRequest.current || !modifiedFiles.size) return;
-        const path = selectedFile && modifiedFiles.has(selectedFile.path) ? selectedFile.path : [...modifiedFiles][0];
-        setCommitPath(path);
-        setCommitMessage('Update ' + path);
+        const all = new Set(modifiedFiles);
+        setCommitSelected(all);
+        setCommitMessage(all.size === 1 ? 'Update ' + [...all][0] : `Update ${all.size} files`);
         setCommitError('');
         setCommitSuccess('');
+        setCommitUrl('');
         setShowCommitModal(true);
-    }, [selectedFile, modifiedFiles]);
+    }, [modifiedFiles]);
 
     const handleCommit = async () => {
-        const content = drafts.current.get(commitPath);
-        if (content === undefined || !modifiedFiles.has(commitPath) || !commitMessage.trim() || !githubToken.trim() || isCommitting) return;
+        const chosen = [...commitSelected].filter(path => modifiedFiles.has(path) && drafts.current.get(path) !== undefined);
+        if (!chosen.length || !commitMessage.trim() || !githubToken.trim() || isCommitting) return;
         setIsCommitting(true);
         setCommitError('');
         setCommitSuccess('');
+        setCommitUrl('');
         try {
             const { owner, repo, branch } = importResult.repoInfo;
-            const result = await commitToGitHub(owner, repo, branch, commitPath, content, commitMessage.trim(), githubToken.trim());
-            if (result.success) {
-                invalidateUndo();
-                drafts.current.delete(commitPath);
-                pushed.current.set(commitPath, content);
-                agentFileCache.current.set(commitPath, content);
-                if (selectedFile?.path === commitPath) setFileContent(content);
-                const remaining = new Set(modifiedFiles);
-                remaining.delete(commitPath);
-                setModifiedFiles(remaining);
-                setCommitSuccess('Committed ' + commitPath + ' · ' + result.commitSha.substring(0, 7));
-                if (remaining.size) {
-                    const next = [...remaining][0];
-                    setCommitPath(next);
-                    setCommitMessage('Update ' + next);
-                } else {
-                    setCommitPath('');
-                    setTimeout(() => setShowCommitModal(false), 1500);
+            const getExpectedSha = (filePath: string) => {
+                const imported = container?.files.find(f => (f.relativePath || f.name) === filePath);
+                return pushedShas.current.get(filePath) ?? (imported ? imported.blobSha : null);
+            };
+
+            if (chosen.length === 1) {
+                const target = chosen[0];
+                const content = drafts.current.get(target)!;
+                const result = await commitToGitHub(owner, repo, branch, target, content, commitMessage.trim(), githubToken.trim(), getExpectedSha(target));
+                if (result.success) {
+                    invalidateUndo();
+                    drafts.current.delete(target);
+                    pushed.current.set(target, content);
+                    if (result.content?.sha) pushedShas.current.set(target, result.content.sha);
+                    agentFileCache.current.set(target, content);
+                    if (selectedFile?.path === target) setFileContent(content);
+                    const remaining = new Set(drafts.current.keys());
+                    setModifiedFiles(remaining);
+                    setCommitSelected(new Set(remaining));
+                    setCommitSuccess('Committed ' + target + ' · ' + result.commitSha.substring(0, 7));
+                    setCommitUrl(result.commitUrl || '');
+                    if (!remaining.size) setGithubToken('');
+                }
+            } else {
+                const payload = chosen.map(filePath => ({
+                    path: filePath,
+                    content: drafts.current.get(filePath)!,
+                    expectedSha: getExpectedSha(filePath),
+                }));
+                const result = await commitBatchToGitHub(owner, repo, branch, payload, commitMessage.trim(), githubToken.trim());
+                if (result.success) {
+                    invalidateUndo();
+                    for (const item of result.files) {
+                        const content = drafts.current.get(item.path)!;
+                        drafts.current.delete(item.path);
+                        pushed.current.set(item.path, content);
+                        if (item.sha) pushedShas.current.set(item.path, item.sha);
+                        agentFileCache.current.set(item.path, content);
+                        if (selectedFile?.path === item.path) setFileContent(content);
+                    }
+                    const remaining = new Set(drafts.current.keys());
+                    setModifiedFiles(remaining);
+                    setCommitSelected(new Set(remaining));
+                    setCommitSuccess(`Committed ${result.files.length} files atomically · ${result.commitSha.substring(0, 7)}`);
+                    setCommitUrl(result.commitUrl || '');
+                    if (!remaining.size) setGithubToken('');
                 }
             }
         } catch (err) {
@@ -780,42 +1007,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
     };
 
-    const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (activeRequest.current) return;
-        // Handle Tab key for indentation
-        if (e.key === 'Tab') {
-            e.preventDefault();
-            const textarea = e.currentTarget;
-            const start = textarea.selectionStart;
-            const end = textarea.selectionEnd;
-            const value = textarea.value;
-            const newValue = value.substring(0, start) + '  ' + value.substring(end);
-            invalidateUndo();
-            if (selectedFile) drafts.current.set(selectedFile.path, newValue);
-            setEditedContent(newValue);
-            // Restore cursor position
-            setTimeout(() => {
-                textarea.selectionStart = textarea.selectionEnd = start + 2;
-            }, 0);
-            // Mark as modified
-            if (selectedFile && newValue !== fileContent) {
-                setModifiedFiles(prev => new Set(prev).add(selectedFile.path));
-            }
-        }
-        // Ctrl+S to open commit modal
-        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-            e.preventDefault();
-            if (selectedFile && modifiedFiles.has(selectedFile.path)) {
-                handleOpenCommitModal();
-            }
-        }
-    }, [selectedFile, fileContent, modifiedFiles, handleOpenCommitModal]);
-
     // ─── AI Agent handlers ──────────────────────────────────────────
 
     const handleSendAgentMessage = async () => {
         const message = agentInput.trim();
-        if (!container || !message || activeRequest.current || !ready(connection) || chatLoading ||
+        if (syncing || !container || !message || activeRequest.current || !ready(connection) || chatLoading ||
             containerStatus === 'booting' || containerStatus === 'stopping') return;
         const request = new AbortController();
         activeRequest.current = request;
@@ -874,10 +1070,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 request: step => requestStep(connection, step, signal, setAgentStatus),
                 check: async (command, dir) => {
                     if (cloudFailure) throw new Error(cloudFailure);
-                    terminalRef.current?.writeln('$ ' + command + ' in ' + (dir || '.'));
+                    logTerminal('$ ' + command + ' in ' + (dir || '.'));
                     try {
                         const result = await syncCloud(false, signal, command, dir);
-                        terminalRef.current?.writeln((result.output || '').replace(/\n/g, '\r\n'));
+                        logTerminal((result.output || '').replace(/\n/g, '\r\n'));
                         if (result.exitCode !== 0 && result.output) report(result.output.slice(-1800));
                         return { exitCode: result.exitCode ?? 1, output: result.output || '' };
                     } catch (error) {
@@ -890,7 +1086,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
             });
             reply = result.reply;
             if (pending.size && settings.checks && !cloudFailure) {
-                const preview = entries.some(file => /(^|\/)package\.json$/.test(file.relativePath || file.name));
+                const preview = [...entries.map(file => file.relativePath || file.name), ...pending.keys()].some(p => /(^|\/)package\.json$/.test(p));
                 report(preview ? 'Updating cloud preview…' : 'Synchronizing drafts…');
                 try {
                     const result = await syncCloud(preview, signal);
@@ -940,7 +1136,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     const undoTask = async () => {
         const prior = undoPoint.current;
-        if (!prior || agentLoading || prior.version !== version.current) return;
+        if (!prior || agentLoading || syncing || prior.version !== version.current) return;
         drafts.current = prior.drafts;
         setModifiedFiles(prior.modified);
         setCreatedFiles(prior.files);
@@ -958,9 +1154,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
     };
 
-    const handleCopyUrl = useCallback(() => {
+    const handleCopyUrl = useCallback(async () => {
         const url = `${window.location.origin}${window.location.pathname}${importResult.sandboxUrl}`;
-        navigator.clipboard.writeText(url);
+        try { await navigator.clipboard.writeText(url); }
+        catch { window.prompt('Copy this project link', url); return; }
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     }, [importResult.sandboxUrl]);
@@ -979,8 +1176,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 setIsTemporary(false);
                 setShowSaveModal(false);
                 setSavePassword('');
-                // Store password in session for potential delete
-                sessionStorage.setItem(`container-pass-${importResult.containerId}`, savePassword);
+                sessionStorage.removeItem('sandbox-pass-' + importResult.containerId);
+                sessionStorage.removeItem('sandbox-info-' + importResult.containerId);
             }
         } catch (err: any) {
             setSaveError(err.message || 'Failed to save container');
@@ -1000,7 +1197,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         try {
             const result = await deleteContainer(importResult.containerId, deletePassword);
             if (result.success) {
+                activeRequest.current?.abort();
+                cloudRequest.current?.abort();
+                void removeChat(chatId).catch(() => {});
                 // Clean up session storage
+                sessionStorage.removeItem(recoveryKey);
                 sessionStorage.removeItem(`container-pass-${importResult.containerId}`);
                 sessionStorage.removeItem(`sandbox-pass-${importResult.containerId}`);
                 sessionStorage.removeItem(`sandbox-info-${importResult.containerId}`);
@@ -1045,6 +1246,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     }, [panelHeight]);
 
     const togglePanel = useCallback((tab: BottomPanelTab) => {
+        setShowSidebar(false);
+        setShowAgentPanel(false);
+        setShowMobileMenu(false);
         if (bottomPanel === tab) {
             setBottomPanel(null);
         } else {
@@ -1053,12 +1257,28 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
         }
     }, [bottomPanel]);
 
-    const language = selectedFile ? getLanguageFromFilename(selectedFile.name) : 'text';
-    const highlightedCode = useMemo(() => {
-        if (!fileContent || fileContent === '__BINARY__') return '';
-        return highlightCode(fileContent, language);
-    }, [fileContent, language]);
+    const askAgentAboutFile = useCallback((filePath: string) => {
+        setShowSidebar(false);
+        setShowMobileMenu(false);
+        setShowAgentPanel(true);
+        setOpenAgentDrawer('none');
+        setAgentInput(prev => {
+            const mention = '@' + filePath;
+            if (prev.includes(mention)) return prev;
+            return prev.trim() ? prev.trim() + ' ' + mention + ' ' : mention + ' ';
+        });
+    }, []);
 
+    const copyAssistantReply = useCallback(async (text: string, idx: number) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopiedReplyIdx(idx);
+            window.setTimeout(() => setCopiedReplyIdx(prev => prev === idx ? null : prev), 1800);
+        } catch { /* ignore clipboard errors */ }
+    }, []);
+
+    const _language = selectedFile ? getLanguageFromFilename(selectedFile.name) : 'text';
+    void _language;
     const statusBadge = useMemo(() => {
         const configs: Record<ContainerStatus, { color: string; icon: React.ReactNode; text: string }> = {
             idle: { color: 'text-zinc-500', icon: null, text: '' },
@@ -1073,7 +1293,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     // Loading state
     if (loading) {
         return (
-            <div className="flex items-center justify-center h-[calc(100vh-36px)] bg-zinc-950">
+            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-zinc-950">
                 <div className="text-center">
                     <svg className="animate-spin h-10 w-10 text-amber-500 mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -1088,7 +1308,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
     // Error state
     if (error || !container) {
         return (
-            <div className="flex items-center justify-center h-[calc(100vh-36px)] bg-zinc-950">
+            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-zinc-950">
                 <div className="text-center">
                     <p className="text-red-400 text-lg mb-4">{error || 'Something went wrong'}</p>
                     <button
@@ -1106,21 +1326,38 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
     return (
         <>
-            <div className="flex flex-col h-[calc(100dvh-36px)] bg-zinc-950">
+            <div className="flex flex-col h-[calc(100dvh-40px)] bg-zinc-950">
                 {/* Top Bar */}
-                <div className="flex items-center justify-between px-2 sm:px-3 gap-1 py-1.5 bg-zinc-900/50 border-b border-zinc-800 flex-shrink-0">
-                    <div className="flex items-center gap-3 min-w-0">
-                        {/* Mobile menu toggle */}
+                <div className="relative flex items-center justify-between px-2.5 sm:px-3 gap-2 h-11 md:h-auto md:py-1.5 bg-zinc-900/80 border-b border-zinc-800 flex-shrink-0 z-30">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                        {/* Mobile Explorer toggle */}
                         <button
+                            type="button"
                             aria-label="Toggle file explorer"
                             aria-expanded={showSidebar}
-                            onClick={() => setShowSidebar(!showSidebar)}
-                            className="md:hidden p-1 rounded-md hover:bg-zinc-800 text-zinc-400"
+                            onClick={() => { setShowMobileMenu(false); setShowAgentPanel(false); setShowSidebar(!showSidebar); }}
+                            className="md:hidden relative p-2 -ml-1 rounded-lg hover:bg-zinc-800 active:bg-zinc-700 text-zinc-300 shrink-0"
                         >
                             <Menu className="h-4 w-4" />
+                            {modifiedFiles.size > 0 && (
+                                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            )}
                         </button>
 
-                        {/* Language & Stars (moved from repo info) */}
+                        {/* Mobile active file / repo summary */}
+                        <div className="md:hidden min-w-0 flex items-center gap-1.5 flex-1">
+                            {containerStatus !== 'idle' && statusBadge.icon && (
+                                <span className={`shrink-0 ${statusBadge.color}`}>{statusBadge.icon}</span>
+                            )}
+                            <span className="text-xs font-medium text-zinc-200 truncate">
+                                {selectedFile ? selectedFile.name : `${importResult.fileCount} files`}
+                            </span>
+                            {selectedFile && modifiedFiles.has(selectedFile.path) && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />
+                            )}
+                        </div>
+
+                        {/* Desktop language & stars */}
                         <div className="hidden md:flex items-center gap-2 min-w-0">
                             {repoInfo.language && (
                                 <span className="text-xs text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded-full">
@@ -1135,39 +1372,48 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap justify-end items-center gap-1 sm:gap-2 [&>button]:max-sm:px-2 [&>a]:max-sm:px-2">
-                        {/* Status badge */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {/* Desktop status badge */}
                         {containerStatus !== 'idle' && statusBadge.text && (
-                            <span className={`flex items-center gap-1.5 text-xs ${statusBadge.color} hidden sm:flex`}>
+                            <span className={`items-center gap-1.5 text-xs ${statusBadge.color} hidden md:flex`}>
                                 {statusBadge.icon}
                                 {statusBadge.text}
                             </span>
                         )}
 
-                        {containerStatus === 'ready' && !previewUrl && <button disabled={agentLoading} onClick={startCloudSandboxFlow}
-                            className="text-xs text-emerald-300">Start preview</button>}
+                        {containerStatus === 'ready' && (
+                            <button
+                                disabled={agentLoading || syncing}
+                                onClick={startCloudSandboxFlow}
+                                className="hidden sm:inline-flex text-xs text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-md hover:bg-emerald-500/10 transition-colors"
+                            >
+                                {syncing ? 'Syncing…' : previewUrl ? 'Sync & run' : 'Start preview'}
+                            </button>
+                        )}
                         {containerStatus === 'idle' ? (
                             <button
-                                disabled={agentLoading} onClick={startCloudSandboxFlow}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium"
+                                disabled={agentLoading}
+                                onClick={startCloudSandboxFlow}
+                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-500 active:bg-green-700 transition-colors font-medium"
                                 title="Run project in cloud"
                             >
                                 <Play className="h-3.5 w-3.5" />
-                                Run (Cloud)
+                                <span className="hidden sm:inline">Run (Cloud)</span>
+                                <span className="sm:hidden">Run</span>
                             </button>
                         ) : containerStatus === 'error' ? (
                             <button
                                 onClick={() => { setContainerStatus('idle'); setStatusMessage(''); }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
+                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
                             >
                                 <RefreshCw className="h-3.5 w-3.5" />
-                                Clear Error
+                                <span className="hidden sm:inline">Clear Error</span>
                             </button>
                         ) : (
                             <button
-                                disabled={agentLoading || containerStatus === 'booting' || containerStatus === 'stopping'}
+                                disabled={agentLoading || syncing || containerStatus === 'booting' || containerStatus === 'stopping'}
                                 onClick={stopCloudSandboxFlow}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
+                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
                                 title="Stop Cloud Sandbox"
                             >
                                 <Square className="h-3 w-3" />
@@ -1176,85 +1422,165 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         )}
 
                         {/* Commit & Push button */}
+                        {recoveryFailed && modifiedFiles.size > 0 && (
+                            <span className="hidden md:inline text-xs text-amber-400">Draft recovery unavailable</span>
+                        )}
                         {modifiedFiles.size > 0 && (
                             <button
-                                disabled={agentLoading} onClick={handleOpenCommitModal}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors font-medium animate-pulse hover:animate-none"
+                                disabled={agentLoading}
+                                onClick={handleOpenCommitModal}
+                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-amber-600 text-white rounded-lg hover:bg-amber-500 active:bg-amber-700 transition-colors font-medium"
                                 title="Commit & push changes to GitHub"
                             >
                                 <GitCommit className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Commit &amp; Push</span>
+                                <span className="hidden md:inline">Commit &amp; Push</span>
                                 <span className="bg-amber-500/50 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
                                     {modifiedFiles.size}
                                 </span>
                             </button>
                         )}
 
-                        <span className="text-xs text-zinc-600 hidden sm:inline">
+                        <span className="text-xs text-zinc-600 hidden md:inline">
                             {importResult.fileCount} files
                         </span>
 
-                        {/* Agent Panel Toggle */}
+                        {/* Desktop Agent Panel Toggle */}
                         <button
                             onClick={() => { setShowSidebar(false); setShowAgentPanel(!showAgentPanel); }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors font-medium border ${
-                                showAgentPanel 
-                                    ? 'bg-purple-600/20 text-purple-300 border-purple-500/40' 
+                            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors font-medium border ${
+                                showAgentPanel
+                                    ? 'bg-purple-600/20 text-purple-300 border-purple-500/40'
                                     : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:bg-zinc-700'
                             }`}
                             title="Toggle AI Agent panel"
                         >
                             <Bot className="h-3.5 w-3.5" />
-                                <span>Agent</span>
+                            <span>Agent</span>
                             {agentLoading && (
                                 <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-pulse" />
                             )}
                         </button>
 
-                        {/* Save/Delete Container button */}
-                        {isTemporary ? (
-                            <button
-                                onClick={() => setShowSaveModal(true)}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors font-medium"
-                                title="Save this sandbox as a container with a password"
-                            >
-                                <Save className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Save</span>
-                            </button>
-                        ) : (
-                            <button
-                                onClick={() => setShowDeleteModal(true)}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
-                                title="Delete this container"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Delete</span>
-                            </button>
-                        )}
+                        {/* Desktop Secondary Actions */}
+                        <div className="hidden md:flex items-center gap-2">
+                            {isTemporary ? (
+                                <button
+                                    onClick={() => setShowSaveModal(true)}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-colors font-medium"
+                                    title="Save this sandbox as a container with a password"
+                                >
+                                    <Save className="h-3.5 w-3.5" />
+                                    <span>Save</span>
+                                </button>
+                            ) : (
+                                <button
+                                    onClick={() => setShowDeleteModal(true)}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors font-medium"
+                                    title="Delete this container"
+                                >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Delete</span>
+                                </button>
+                            )}
 
-                        <button
-                            onClick={handleCopyUrl}
-                            title="Share sandbox"
-                            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
-                        >
-                            {copied ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Share2 className="h-3.5 w-3.5" />}
-                            <span className="hidden sm:inline">{copied ? 'Copied!' : 'Share'}</span>
-                        </button>
-                        <a
-                            href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
-                            target="_blank"
-                            title="Open on GitHub"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
-                        >
-                            <ExternalLink className="h-3.5 w-3.5" /> <span className="hidden sm:inline">GitHub</span>
-                        </a>
-                        <button
-                            onClick={onClose}
-                            className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
-                        >
-                            <X className="h-5 w-5" />
-                        </button>
+                            <button
+                                onClick={handleCopyUrl}
+                                title="Share sandbox"
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
+                            >
+                                {copied ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Share2 className="h-3.5 w-3.5" />}
+                                <span>{copied ? 'Copied!' : 'Share'}</span>
+                            </button>
+                            <a
+                                href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
+                                target="_blank"
+                                title="Open on GitHub"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
+                            >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>GitHub</span>
+                            </a>
+                            <button
+                                onClick={onClose}
+                                className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
+                                aria-label="Close IDE"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        {/* Mobile More Menu */}
+                        <div className="relative md:hidden">
+                            <button
+                                type="button"
+                                aria-label="More actions"
+                                aria-expanded={showMobileMenu}
+                                onClick={() => setShowMobileMenu(!showMobileMenu)}
+                                className="p-2 -mr-1 rounded-lg text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700 transition-colors"
+                            >
+                                <MoreVertical className="h-4 w-4" />
+                            </button>
+                            {showMobileMenu && (
+                                <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setShowMobileMenu(false)} />
+                                    <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl py-1.5 z-50 text-sm">
+                                        {containerStatus === 'ready' && (
+                                            <button
+                                                disabled={agentLoading || syncing}
+                                                onClick={() => { setShowMobileMenu(false); startCloudSandboxFlow(); }}
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-300 hover:bg-zinc-800 active:bg-zinc-700 text-left disabled:opacity-40"
+                                            >
+                                                <RefreshCw className="h-4 w-4" />
+                                                <span>{syncing ? 'Syncing…' : previewUrl ? 'Sync & run' : 'Start preview'}</span>
+                                            </button>
+                                        )}
+                                        {isTemporary ? (
+                                            <button
+                                                onClick={() => { setShowMobileMenu(false); setShowSaveModal(true); }}
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-300 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                            >
+                                                <Save className="h-4 w-4" />
+                                                <span>Save Sandbox</span>
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={() => { setShowMobileMenu(false); setShowDeleteModal(true); }}
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-red-400 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                            >
+                                                <Trash2 className="h-4 w-4" />
+                                                <span>Delete Container</span>
+                                            </button>
+                                        )}
+                                        <button
+                                            onClick={() => { setShowMobileMenu(false); handleCopyUrl(); }}
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-200 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                        >
+                                            {copied ? <Check className="h-4 w-4 text-green-400" /> : <Share2 className="h-4 w-4" />}
+                                            <span>{copied ? 'Link Copied!' : 'Share Sandbox'}</span>
+                                        </button>
+                                        <a
+                                            href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={() => setShowMobileMenu(false)}
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-200 hover:bg-zinc-800 active:bg-zinc-700"
+                                        >
+                                            <ExternalLink className="h-4 w-4" />
+                                            <span>Open on GitHub</span>
+                                        </a>
+                                        <div className="my-1 border-t border-zinc-800" />
+                                        <button
+                                            onClick={() => { setShowMobileMenu(false); onClose(); }}
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                        >
+                                            <X className="h-4 w-4" />
+                                            <span>Exit IDE</span>
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </div>
                 </div>
 
@@ -1262,25 +1588,68 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 <div className="relative flex flex-1 overflow-hidden" ref={mainContentRef}>
                     {/* Sidebar - File Tree */}
                     <div
-                        className={`${showSidebar ? 'block' : 'hidden'} md:block w-64 lg:w-72 shrink-0 bg-zinc-900 md:bg-zinc-900/50 border-r border-zinc-800 overflow-hidden absolute md:relative z-20 inset-y-0 left-0`}
+                        className={`${showSidebar ? 'flex' : 'hidden'} md:flex flex-col w-[82vw] max-w-[320px] md:w-64 lg:w-72 shrink-0 bg-zinc-900 md:bg-zinc-900/50 border-r border-zinc-800 overflow-hidden absolute md:relative z-20 inset-y-0 left-0 shadow-2xl md:shadow-none`}
                     >
-                        <div className="h-full overflow-y-auto scrollbar-thin">
-                            <div className="px-3 py-2 text-xs font-semibold text-zinc-500 uppercase tracking-wider border-b border-zinc-800/50">
-                                Explorer
+                        <div className="flex items-center justify-between px-3 py-2.5 border-b border-zinc-800/80 shrink-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Explorer</span>
+                                {modifiedFiles.size > 0 && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                        {modifiedFiles.size} edited
+                                    </span>
+                                )}
                             </div>
-                            <div className="py-1">
-                                {fileTree.map((node) => (
+                            <button
+                                type="button"
+                                aria-label="Close file explorer"
+                                onClick={() => setShowSidebar(false)}
+                                className="md:hidden p-1.5 -mr-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="p-2 border-b border-zinc-800/60 shrink-0">
+                            <div className="relative">
+                                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500 pointer-events-none" />
+                                <input
+                                    type="search"
+                                    value={fileSearch}
+                                    onChange={(e) => setFileSearch(e.target.value)}
+                                    placeholder="Filter files..."
+                                    aria-label="Filter files"
+                                    className="w-full pl-8 pr-7 py-2 md:py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-base md:text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-amber-500/50"
+                                />
+                                {fileSearch && (
+                                    <button
+                                        type="button"
+                                        aria-label="Clear filter"
+                                        onClick={() => setFileSearch('')}
+                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-300"
+                                    >
+                                        <X className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex-1 overflow-y-auto touch-scroll py-1">
+                            {fileTree.length === 0 ? (
+                                <p className="px-3 py-6 text-center text-xs text-zinc-500">
+                                    No files match "{fileSearch}"
+                                </p>
+                            ) : (
+                                fileTree.map((node) => (
                                     <TreeItem
                                         key={node.path}
                                         node={node}
                                         depth={0}
                                         selectedPath={selectedFile?.path || null}
-                                        expandedDirs={expandedDirs}
+                                        expandedDirs={effectiveExpandedDirs}
+                                        modifiedFiles={modifiedFiles}
                                         onToggleDir={handleToggleDir}
                                         onSelectFile={handleSelectFile}
                                     />
-                                ))}
-                            </div>
+                                ))
+                            )}
                         </div>
                     </div>
 
@@ -1296,14 +1665,14 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                     <div className="flex-1 flex flex-col overflow-hidden min-w-0">
                         {/* Code Viewer */}
                         <div
-                            className="flex-1 flex flex-col overflow-hidden min-w-0"
+                            className={`flex-1 flex flex-col overflow-hidden min-w-0 ${bottomPanel ? 'max-md:hidden' : ''}`}
                             style={bottomPanel ? { height: `${100 - panelHeight}%`, flex: 'none' } : {}}
                         >
                             {selectedFile ? (
                                 <>
                                     {/* File Tab Bar */}
-                                    <div className="flex items-center px-3 py-1.5 bg-zinc-900 border-b border-zinc-800 flex-shrink-0">
-                                        <div className="flex items-center gap-1.5 text-sm px-2 py-1 bg-zinc-800 rounded text-zinc-300 max-w-full">
+                                    <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-zinc-900 border-b border-zinc-800 flex-shrink-0 min-w-0">
+                                        <div className="flex items-center gap-1.5 text-xs sm:text-sm px-2 py-1.5 sm:py-1 bg-zinc-800 rounded-lg text-zinc-200 min-w-0 truncate">
                                             {getFileIcon(selectedFile.name)}
                                             <span className="truncate">{selectedFile.path}</span>
                                             {modifiedFiles.has(selectedFile.path) && (
@@ -1311,40 +1680,88 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                             )}
                                         </div>
                                         {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
-                                            <span className="text-xs text-zinc-600 ml-2 hidden sm:inline">
+                                            <span className="text-xs text-zinc-600 ml-1 hidden lg:inline shrink-0">
                                                 {formatFileSize(selectedFile.file.size)}
                                             </span>
                                         )}
-                                        <div className="ml-auto flex items-center gap-1">
-                                            {/* Edit toggle - only for text files */}
+                                        <div className="ml-auto flex items-center gap-1 shrink-0">
+                                            {/* Ask Agent shortcut */}
+                                            <button
+                                                type="button"
+                                                onClick={() => askAgentAboutFile(selectedFile.path)}
+                                                className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs rounded-lg bg-purple-600/15 text-purple-300 border border-purple-500/25 hover:bg-purple-600/25 active:bg-purple-600/35 transition-colors"
+                                                title="Ask AI Agent about this file"
+                                            >
+                                                <Sparkles className="h-3.5 w-3.5" />
+                                                <span className="hidden sm:inline">Ask AI</span>
+                                            </button>
+                                            {/* Word wrap toggle */}
                                             {isTextFile(selectedFile.name) && fileContent !== '__BINARY__' && (
                                                 <button
+                                                    type="button"
+                                                    onClick={() => setWordWrap(w => !w)}
+                                                    aria-pressed={wordWrap}
+                                                    className={`p-1.5 rounded-lg transition-colors ${wordWrap ? 'text-amber-400 bg-amber-500/10' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'}`}
+                                                    title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+                                                >
+                                                    <WrapText className="h-3.5 w-3.5" />
+                                                </button>
+                                            )}
+                                            {/* Edit toggle - only for text files */}
+                                            {!fileLoading && !loadFailed && isTextFile(selectedFile.name) && fileContent !== '__BINARY__' && (
+                                                <button
                                                     onClick={handleToggleEdit}
-                                                    className={`flex items-center gap-1 px-2 py-1 text-xs rounded transition-colors ${isEditing
+                                                    className={`flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs rounded-lg transition-colors ${isEditing
                                                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                                        : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
+                                                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
                                                         }`}
                                                     title={isEditing ? 'Exit edit mode' : 'Edit file'}
                                                 >
                                                     <Edit3 className="h-3.5 w-3.5" />
-                                                    {isEditing ? 'Editing' : 'Edit'}
+                                                    <span className="hidden sm:inline">{isEditing ? 'Editing' : 'Edit'}</span>
                                                 </button>
+                                            )}
+                                            {/* Diff & Revert buttons for modified file */}
+                                            {modifiedFiles.has(selectedFile.path) && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openDiffViewer(selectedFile.path)}
+                                                        className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-amber-500/15 text-amber-300 rounded-lg border border-amber-500/25 hover:bg-amber-500/25 transition-colors"
+                                                        title="Review diff"
+                                                    >
+                                                        <FileDiff className="h-3.5 w-3.5" />
+                                                        <span className="hidden sm:inline">Diff</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={agentLoading}
+                                                        onClick={() => {
+                                                            if (window.confirm(`Revert uncommitted changes to "${selectedFile.path}"?`)) revertFile(selectedFile.path);
+                                                        }}
+                                                        className="p-1.5 text-zinc-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                                                        title="Revert changes"
+                                                    >
+                                                        <RotateCcw className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </>
                                             )}
                                             {/* Commit button for modified file */}
                                             {isEditing && modifiedFiles.has(selectedFile.path) && (
                                                 <button
-                                                    disabled={agentLoading} onClick={handleOpenCommitModal}
-                                                    className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600/20 text-green-400 rounded border border-green-500/30 hover:bg-green-600/30 transition-colors"
-                                                    title="Commit & push this file (Ctrl+S)"
+                                                    disabled={agentLoading}
+                                                    onClick={handleOpenCommitModal}
+                                                    className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-green-600/20 text-green-400 rounded-lg border border-green-500/30 hover:bg-green-600/30 transition-colors"
+                                                    title="Commit & push changes (Ctrl+S)"
                                                 >
                                                     <Save className="h-3.5 w-3.5" />
-                                                    Push
+                                                    <span className="hidden sm:inline">Push</span>
                                                 </button>
                                             )}
                                             {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
                                                 <a
                                                     href={getFileDownloadUrl(container.id, selectedFile.file.id, true)}
-                                                    className="p-1.5 text-zinc-500 hover:text-zinc-300 transition-colors"
+                                                    className="p-1.5 text-zinc-500 hover:text-zinc-300 transition-colors hidden sm:inline-flex"
                                                     title="Download file"
                                                 >
                                                     <Download className="h-4 w-4" />
@@ -1362,6 +1779,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                                 </svg>
                                             </div>
+                                        ) : loadFailed && !isEditing ? (
+                                            <div className="p-5 text-sm text-zinc-400">Could not load this file.
+                                                <button className="ml-2 text-amber-400" onClick={() => setSelectedFile({ ...selectedFile })}>Retry</button>
+                                            </div>
                                         ) : fileContent === '__BINARY__' ? (
                                             <div className="flex flex-col items-center justify-center h-full text-zinc-500">
                                                 <FileIcon className="h-16 w-16 mb-4 text-zinc-600" />
@@ -1377,51 +1798,15 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                     </a>
                                                 )}
                                             </div>
-                                        ) : isEditing ? (
-                                            /* ─── Editable textarea mode ──── */
-                                            <div className="relative h-full flex">
-                                                {/* Line numbers gutter */}
-                                                <div className="flex-shrink-0 bg-zinc-950 border-r border-zinc-800/50 text-right pr-3 pl-4 pt-2 select-none text-zinc-600 text-xs font-mono leading-relaxed overflow-hidden" style={{ minWidth: '48px' }}>
-                                                    {editedContent.split('\n').map((_, i) => (
-                                                        <div key={i} style={{ height: '1.65em' }}>{i + 1}</div>
-                                                    ))}
-                                                </div>
-                                                {/* Textarea editor */}
-                                                <textarea
-                                                    ref={editorRef}
-                                                    readOnly={agentLoading}
-                                                    value={editedContent}
-                                                    onChange={handleEditorChange}
-                                                    onKeyDown={handleKeyDown}
-                                                    className="flex-1 bg-zinc-950 text-zinc-300 text-sm font-mono leading-relaxed p-2 resize-none outline-none border-none overflow-auto"
-                                                    spellCheck={false}
-                                                    autoCapitalize="off"
-                                                    autoCorrect="off"
-                                                    style={{ tabSize: 2 }}
-                                                />
-                                            </div>
                                         ) : (
-                                            /* ─── Read-only code view ──── */
-                                            <div className="relative">
-                                                <pre className="text-sm font-mono leading-relaxed overflow-x-auto">
-                                                    <table className="w-full border-collapse">
-                                                        <tbody>
-                                                            {fileContent.split('\n').map((line, i) => (
-                                                                <tr key={i} className="hover:bg-zinc-900/50">
-                                                                    <td className="text-right pr-4 pl-4 py-0 select-none text-zinc-600 text-xs w-12 align-top sticky left-0 bg-zinc-950">
-                                                                        {i + 1}
-                                                                    </td>
-                                                                    <td className="pr-4 py-0 text-zinc-300 whitespace-pre">
-                                                                        <span dangerouslySetInnerHTML={{
-                                                                            __html: highlightCode(line, language)
-                                                                        }} />
-                                                                    </td>
-                                                                </tr>
-                                                            ))}
-                                                        </tbody>
-                                                    </table>
-                                                </pre>
-                                            </div>
+                                            <CodeEditor
+                                                value={isEditing ? editedContent : fileContent}
+                                                filename={selectedFile.name}
+                                                readOnly={!isEditing || agentLoading}
+                                                wordWrap={wordWrap}
+                                                onChange={isEditing ? updateDraft : undefined}
+                                                onSave={() => { if (modifiedFiles.size) handleOpenCommitModal(); }}
+                                            />
                                         )}
                                     </div>
                                 </>
@@ -1436,35 +1821,54 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                             {repoInfo.description}
                                         </p>
                                     )}
-                                    <p className="text-sm mb-4">Select a file from the explorer to view its contents</p>
-                                    {hasPackageJson && containerStatus === 'idle' && (
+                                    <p className="text-sm mb-5 text-center px-4">Select a file to inspect, or ask the AI Agent to explore and edit</p>
+                                    <div className="flex flex-wrap items-center justify-center gap-2.5 px-4">
                                         <button
-                                            disabled={agentLoading} onClick={startCloudSandboxFlow}
-                                            className="flex items-center gap-2 px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-colors font-medium text-sm mt-2"
+                                            type="button"
+                                            onClick={() => setShowSidebar(true)}
+                                            className="md:hidden flex items-center gap-2 px-4 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-100 rounded-xl hover:bg-zinc-700 transition-colors font-medium text-sm"
                                         >
-                                            <Play className="h-4 w-4" />
-                                            Run (Cloud)
+                                            <Folder className="h-4 w-4 text-amber-400" />
+                                            Browse Files
                                         </button>
-                                    )}
+                                        <button
+                                            type="button"
+                                            onClick={() => { setShowSidebar(false); setShowAgentPanel(true); }}
+                                            className="flex items-center gap-2 px-4 py-2.5 bg-purple-600 text-white rounded-xl hover:bg-purple-500 transition-colors font-medium text-sm"
+                                        >
+                                            <Bot className="h-4 w-4" />
+                                            Ask AI Agent
+                                        </button>
+                                        {hasPackageJson && containerStatus === 'idle' && (
+                                            <button
+                                                disabled={agentLoading}
+                                                onClick={startCloudSandboxFlow}
+                                                className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-xl hover:bg-green-500 transition-colors font-medium text-sm"
+                                            >
+                                                <Play className="h-4 w-4" />
+                                                Run (Cloud)
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>
 
-                        {/* Resize Handle */}
+                        {/* Resize Handle (desktop only) */}
                         {bottomPanel && (
                             <div
-                                className={`h-1 bg-zinc-800 cursor-row-resize flex items-center justify-center hover:bg-amber-500/50 transition-colors flex-shrink-0 group ${isResizing ? 'bg-amber-500/50' : ''}`}
+                                className={`hidden md:flex h-1 bg-zinc-800 cursor-row-resize items-center justify-center hover:bg-amber-500/50 transition-colors flex-shrink-0 group ${isResizing ? 'bg-amber-500/50' : ''}`}
                                 onMouseDown={handleResizeStart}
                             >
                                 <GripHorizontal className="h-3 w-3 text-zinc-600 group-hover:text-amber-400 transition-colors" />
                             </div>
                         )}
 
-                        {/* Bottom Panel */}
+                        {/* Bottom Panel (full-height on mobile, resizable split on desktop) */}
                         {bottomPanel && (
                             <div
-                                className="flex flex-col bg-zinc-950 border-t border-zinc-800 overflow-hidden flex-shrink-0"
-                                style={{ height: `${panelHeight}%` }}
+                                className="flex flex-col bg-zinc-950 border-t border-zinc-800 overflow-hidden flex-1 md:flex-none md:shrink-0"
+                                style={typeof window !== 'undefined' && window.innerWidth >= 768 ? { height: `${panelHeight}%` } : undefined}
                             >
                                 {/* Panel Tab Bar */}
                                 <div className="flex items-center px-2 bg-zinc-900 border-b border-zinc-800 flex-shrink-0">
@@ -1497,7 +1901,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                             <button
                                                 onClick={() => {
                                                     if (iframeRef.current) {
-                                                        iframeRef.current.src = previewUrl;
+                                                        const frame = iframeRef.current;
+                                                        frame.src = 'about:blank';
+                                                        window.requestAnimationFrame(() => { frame.src = previewUrl; });
                                                     }
                                                 }}
                                                 className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
@@ -1515,6 +1921,37 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         </button>
                                     </div>
                                 </div>
+
+                                {/* One-Tap Script Runner Bar (when Terminal is active) */}
+                                {bottomPanel === 'terminal' && (repoScripts.length > 0 || lastFailedCheck) && (
+                                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900/80 border-b border-zinc-800 overflow-x-auto scrollbar-none shrink-0">
+                                        {lastFailedCheck && (
+                                            <button
+                                                type="button"
+                                                onClick={fixErrorWithAI}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white shrink-0 shadow-sm"
+                                            >
+                                                <Wrench className="h-3.5 w-3.5" />
+                                                <span>Fix with AI</span>
+                                            </button>
+                                        )}
+                                        {repoScripts.map(script => {
+                                            const active = runningScript === script.label;
+                                            return (
+                                                <button
+                                                    key={script.label}
+                                                    type="button"
+                                                    disabled={agentLoading || syncing || Boolean(runningScript) || containerStatus === 'booting' || containerStatus === 'stopping'}
+                                                    onClick={() => runScriptInCloud(script)}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-200 border border-zinc-700/80 disabled:opacity-45 shrink-0 transition-colors"
+                                                >
+                                                    {active ? <Loader2 className="h-3 w-3 animate-spin text-amber-400" /> : <Play className="h-3 w-3 text-emerald-400" />}
+                                                    <span>{script.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
 
                                 {/* Panel Content */}
                                 <div className="flex-1 overflow-hidden relative">
@@ -1598,9 +2035,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             </div>
                         )}
 
-                        {/* Bottom Panel Toggle Bar (when panel is closed) */}
+                        {/* Bottom Panel Toggle Bar (desktop only, when panel is closed) */}
                         {!bottomPanel && (
-                            <div className="flex items-center px-2 py-0.5 bg-zinc-900 border-t border-zinc-800 flex-shrink-0">
+                            <div className="hidden md:flex items-center px-2 py-0.5 bg-zinc-900 border-t border-zinc-800 flex-shrink-0">
                                 <button
                                     onClick={() => togglePanel('terminal')}
                                     className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
@@ -1628,96 +2065,225 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         )}
                     </div>
 
-                    {/* Right Side Agent Panel */}
+                    {/* Right Side / Mobile Full-Screen Agent Panel */}
                     {showAgentPanel && (
-                        <div 
-                            className="flex flex-col bg-zinc-900 border-l border-zinc-800 flex-shrink-0 overflow-hidden max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-[60]"
-                            style={{ width: `${agentPanelWidth}px`, maxWidth: "100vw" }}
+                        <div
+                            className="flex flex-col bg-zinc-900 md:border-l border-zinc-800 flex-shrink-0 overflow-hidden max-md:fixed max-md:inset-0 max-md:z-[60] max-md:w-full max-md:h-[100dvh] md:w-[400px]"
                         >
                             {/* Agent Panel Header */}
-                            <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 bg-zinc-900/80">
-                                <div className="flex items-center gap-2">
-                                    <Bot className="h-4 w-4 text-purple-400" />
-                                    <span className="text-sm font-medium text-zinc-200">Kabada Agent</span>
-                                    {agentLoading && (
-                                        <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-pulse" />
-                                    )}
+                            <div className="flex items-center justify-between gap-2 px-3 py-2.5 pt-safe border-b border-zinc-800 bg-zinc-900 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                    <div className="h-8 w-8 rounded-xl bg-purple-500/15 border border-purple-500/25 flex items-center justify-center shrink-0">
+                                        <Bot className="h-4 w-4 text-purple-300" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-sm font-semibold text-white truncate">Kabada Agent</span>
+                                            {agentLoading && (
+                                                <span className="h-2 w-2 rounded-full bg-purple-400 animate-pulse shrink-0" />
+                                            )}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOpenAgentDrawer(openAgentDrawer === 'provider' ? 'none' : 'provider')}
+                                            className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 max-w-full transition-colors"
+                                        >
+                                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${connection.restoring ? 'bg-amber-400 animate-pulse' : ready(connection) ? 'bg-emerald-400' : 'bg-amber-500'}`} />
+                                            <span className="truncate">{providers[connection.id].name} · {connection.restoring ? 'Restoring…' : ready(connection) ? connection.model : 'Connect'}</span>
+                                            <ChevronDownIcon className={`h-3 w-3 shrink-0 transition-transform ${openAgentDrawer === 'provider' ? 'rotate-180' : ''}`} />
+                                        </button>
+                                    </div>
                                 </div>
-                                <button
-                                    onClick={() => setShowAgentPanel(false)}
-                                    className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
-                                    title="Close agent panel"
-                                >
-                                    <X className="h-4 w-4" />
-                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                    {agentMessages.length > 0 && (
+                                        <button
+                                            type="button"
+                                            title="Clear conversation"
+                                            aria-label="Clear conversation"
+                                            disabled={agentLoading}
+                                            onClick={() => {
+                                                if (window.confirm('Clear this conversation?')) {
+                                                    setAgentMessages([]);
+                                                    if (rememberChat) persistChat([]);
+                                                }
+                                            }}
+                                            className="p-2 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 active:bg-zinc-700 disabled:opacity-40 transition-colors"
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => { setOpenAgentDrawer('none'); setShowAgentPanel(false); }}
+                                        className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 active:bg-zinc-700 transition-colors"
+                                        aria-label="Close agent panel"
+                                    >
+                                        <X className="h-5 w-5 md:h-4 md:w-4" />
+                                    </button>
+                                </div>
                             </div>
 
-                            <AgentConnections
-                                value={connection} busy={agentLoading} context={settings.context}
-                                setContext={enabled => { setSettings(prev => ({ ...prev, context: enabled })); setAgentMessages([]); }}
-                                onChange={next => {
-                                    if (next.id !== connection.id || next.model !== connection.model ||
-                                        next.key !== connection.key || next.accountId !== connection.accountId ||
-                                        next.puterConnected !== connection.puterConnected) setAgentMessages([]);
-                                    setConnection(next);
-                                }}
-                            />
+                            {/* Compact Mode / Settings Strip with Overlay Drawers */}
+                            <div className="relative border-b border-zinc-800 bg-zinc-900/95 shrink-0 z-20">
+                                <TaskControls
+                                    value={settings}
+                                    update={setSettings}
+                                    busy={agentLoading || chatLoading}
+                                    connection={connection}
+                                    remember={rememberChat}
+                                    open={openAgentDrawer === 'settings'}
+                                    onOpenChange={open => setOpenAgentDrawer(open ? 'settings' : 'none')}
+                                    onRemember={enabled => {
+                                        setRememberChat(enabled);
+                                        persistChat(enabled ? agentMessages : undefined);
+                                    }}
+                                />
 
-                            <TaskControls value={settings} update={setSettings} busy={agentLoading || chatLoading}
-                                connection={connection} remember={rememberChat} onRemember={enabled => {
-                                    setRememberChat(enabled);
-                                    persistChat(enabled ? agentMessages : undefined);
-                                }} />
-                            {memoryError && <p className="text-xs px-3 text-amber-300">{memoryError}</p>}
-                            {undoAvailable && !agentLoading && <button onClick={undoTask}
-                                className="px-3 py-2 text-xs bg-amber-500/10 text-amber-300">Undo last task edits</button>}
+                                {openAgentDrawer === 'provider' && (
+                                    <>
+                                        <div
+                                            className="fixed inset-0 top-14 bg-black/40 z-10 md:hidden"
+                                            onClick={() => setOpenAgentDrawer('none')}
+                                        />
+                                        <div className="relative z-20 border-t border-zinc-800 bg-zinc-900 max-h-[65dvh] overflow-y-auto touch-scroll shadow-2xl">
+                                            <AgentConnections
+                                                hideTrigger
+                                                open
+                                                onOpenChange={open => setOpenAgentDrawer(open ? 'provider' : 'none')}
+                                                value={connection}
+                                                busy={agentLoading}
+                                                context={settings.context}
+                                                setContext={enabled => { setSettings(prev => ({ ...prev, context: enabled })); setAgentMessages([]); }}
+                                                onChange={next => {
+                                                    if (next.id !== connection.id || next.model !== connection.model ||
+                                                        next.key !== connection.key || next.accountId !== connection.accountId ||
+                                                        next.puterConnected !== connection.puterConnected) setAgentMessages([]);
+                                                    setConnection(next);
+                                                }}
+                                            />
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+
+                            {!settings.context && (
+                                <div className="px-3 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-200 flex items-center justify-between shrink-0">
+                                    <span>Repository context is off</span>
+                                    <button
+                                        type="button"
+                                        disabled={agentLoading}
+                                        onClick={() => { setSettings(prev => ({ ...prev, context: true })); setAgentMessages([]); }}
+                                        className="font-semibold underline hover:text-amber-100"
+                                    >
+                                        Enable
+                                    </button>
+                                </div>
+                            )}
+
+                            {!ready(connection) && !connection.restoring && openAgentDrawer !== 'provider' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setOpenAgentDrawer('provider')}
+                                    className="flex items-center gap-2 mx-3 mt-2.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 hover:bg-amber-500/15 active:bg-amber-500/20 transition-colors shrink-0 text-left"
+                                >
+                                    <KeyRound className="h-4 w-4 shrink-0 text-amber-300" />
+                                    <span className="flex-1 min-w-0">Connect <strong>{providers[connection.id].name}</strong> to start chatting</span>
+                                    <ChevronRight className="h-4 w-4 shrink-0" />
+                                </button>
+                            )}
+
+                            {memoryError && (
+                                <p className="text-xs px-3 py-1.5 bg-amber-500/10 text-amber-300 border-b border-amber-500/20 shrink-0">{memoryError}</p>
+                            )}
+
+                            {undoAvailable && !agentLoading && (
+                                <div className="flex items-center justify-between px-3 py-2 bg-amber-500/10 border-b border-amber-500/25 shrink-0">
+                                    <span className="text-xs text-amber-200">Edits applied in drafts</span>
+                                    <button
+                                        type="button"
+                                        onClick={undoTask}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 border border-amber-500/30 transition-colors"
+                                    >
+                                        <Undo2 className="h-3.5 w-3.5" />
+                                        Undo
+                                    </button>
+                                </div>
+                            )}
 
                             {/* Chat Messages */}
-                            <div ref={agentChatRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 space-y-3">
+                            <div ref={agentChatRef} className="min-h-0 flex-1 overflow-y-auto touch-scroll px-3 py-3 space-y-3">
                                 {agentMessages.length === 0 && (
-                                    <div className="flex flex-col items-center justify-center h-full text-center px-4">
-                                        <div className="p-4 rounded-2xl bg-purple-500/10 mb-4">
-                                            <Sparkles className="h-10 w-10 text-purple-400" />
+                                    <div className="flex flex-col items-center justify-center min-h-full text-center px-3 py-6">
+                                        <div className="p-3.5 rounded-2xl bg-purple-500/15 border border-purple-500/20 mb-3.5">
+                                            <Sparkles className="h-8 w-8 text-purple-300" />
                                         </div>
-                                        <p className="text-base font-medium text-zinc-300 mb-2">Kabada Agent</p>
-                                        <p className="text-sm text-zinc-500 max-w-xs">
-                                            {!settings.context ? 'Context is off. No files or tools will be shared.' : settings.mode === 'agent'
-                                                ? 'Describe a change. I’ll search the repo and edit drafts. Review before pushing. Mention @src/file.ts to start there.'
-                                                : settings.mode === 'plan' ? 'I’ll inspect the code and propose a plan without editing files.' : 'Ask a question about the code. Files are read-only.'}
+                                        <p className="text-base font-semibold text-white mb-1.5">What should we build?</p>
+                                        <p className="text-xs text-zinc-400 max-w-[280px] leading-relaxed mb-5">
+                                            {!settings.context
+                                                ? 'Context is off. No files or tools will be shared.'
+                                                : settings.mode === 'agent'
+                                                    ? 'I can search the repo, edit drafts, and run checks before you push.'
+                                                    : settings.mode === 'plan'
+                                                        ? 'I’ll inspect the code and propose a clear plan without editing.'
+                                                        : 'Ask anything about the codebase. Read-only mode.'}
                                         </p>
+                                        <div className="w-full max-w-xs space-y-2">
+                                            {[
+                                                'Explain this repository structure',
+                                                selectedFile ? `Review @${selectedFile.path} for bugs` : 'Find potential bugs in the code',
+                                                'Improve mobile responsiveness',
+                                                'Suggest tests for the core logic',
+                                            ].map((prompt) => (
+                                                <button
+                                                    key={prompt}
+                                                    type="button"
+                                                    onClick={() => setAgentInput(prompt)}
+                                                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-zinc-800/70 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700/70 text-xs text-zinc-200 transition-colors truncate"
+                                                >
+                                                    {prompt}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
                                 )}
+
                                 {agentMessages.map((msg, idx) => (
                                     <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`max-w-[90%] rounded-xl px-3 py-2 text-sm ${msg.role === 'user'
-                                            ? 'bg-purple-600/20 text-purple-100 border border-purple-500/20'
-                                            : 'bg-zinc-800/60 text-zinc-300 border border-zinc-700/50'
-                                            }`}>
-                                            <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                                            {!!msg.activity?.length && <details className="text-xs text-zinc-400 mt-2">
-                                                <summary className="cursor-pointer">Activity · {msg.activity.length} events</summary>
-                                                <pre className="whitespace-pre-wrap break-all max-h-52 overflow-auto">{msg.activity.join('\n')}</pre>
-                                            </details>}
+                                        <div className={`${msg.role === 'user' ? 'max-w-[88%] rounded-2xl rounded-br-md bg-purple-600/25 text-purple-50 border border-purple-500/30' : 'w-full rounded-2xl rounded-bl-md bg-zinc-800/65 text-zinc-200 border border-zinc-700/50'} px-3.5 py-2.5 min-w-0`}>
+                                            {msg.role === 'user' ? (
+                                                <div className="whitespace-pre-wrap break-words text-[13.5px] sm:text-sm leading-relaxed">{msg.content}</div>
+                                            ) : (
+                                                <AgentMessageContent content={msg.content} />
+                                            )}
+
+                                            {!!msg.activity?.length && (
+                                                <details className="text-[11px] text-zinc-400 mt-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/80 overflow-hidden">
+                                                    <summary className="cursor-pointer px-2.5 py-1.5 select-none hover:text-zinc-200">
+                                                        Activity · {msg.activity.length} steps
+                                                    </summary>
+                                                    <pre className="px-2.5 pb-2 pt-1 whitespace-pre-wrap break-all max-h-48 overflow-auto touch-scroll text-zinc-400 font-mono text-[11px]">{msg.activity.join('\n')}</pre>
+                                                </details>
+                                            )}
+
                                             {/* File Changes Cards */}
                                             {msg.fileChanges && msg.fileChanges.length > 0 && (
-                                                <div className="mt-2 space-y-2">
+                                                <div className="mt-2.5 space-y-2">
                                                     {msg.fileChanges.map((fc, fi) => (
-                                                        <div key={fi} className="bg-zinc-900/80 border border-zinc-700/50 rounded-lg overflow-hidden">
-                                                            <div className="flex items-center justify-between px-3 py-1.5 bg-zinc-800/50">
-                                                                <div className="flex items-center gap-1.5 text-xs">
+                                                        <div key={fi} className="bg-zinc-900/90 border border-zinc-700/70 rounded-xl overflow-hidden min-w-0">
+                                                            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-800/60">
+                                                                <div className="flex items-center gap-1.5 text-xs min-w-0 flex-1">
                                                                     {fc.action === 'create' ? (
-                                                                        <FilePlus className="h-3.5 w-3.5 text-green-400" />
+                                                                        <FilePlus className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                                                                     ) : (
-                                                                        <FileEdit className="h-3.5 w-3.5 text-amber-400" />
+                                                                        <FileEdit className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                                                                     )}
-                                                                    <span className="font-mono text-zinc-300 truncate max-w-[120px]">{fc.path}</span>
-                                                                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${fc.action === 'create' ? 'bg-green-500/10 text-green-400' : 'bg-amber-500/10 text-amber-400'}`}>
-                                                                        {fc.action}
-                                                                    </span>
+                                                                    <span className="font-mono text-zinc-200 truncate">{fc.path}</span>
                                                                 </div>
                                                                 <button
-                                                                    disabled={agentLoading} onClick={() => openDraft(fc)}
-                                                                    className="flex items-center gap-1 px-2 py-0.5 text-[11px] bg-purple-600/20 text-purple-300 rounded border border-purple-500/30 hover:bg-purple-600/30 transition-colors"
+                                                                    type="button"
+                                                                    disabled={agentLoading}
+                                                                    onClick={() => openDraft(fc)}
+                                                                    className="shrink-0 flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-purple-600/20 text-purple-200 rounded-lg border border-purple-500/30 hover:bg-purple-600/30 active:bg-purple-600/40 transition-colors"
                                                                 >
                                                                     <Check className="h-3 w-3" />
                                                                     Open
@@ -1728,28 +2294,77 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                     ))}
                                                 </div>
                                             )}
+
+                                            {msg.role === 'assistant' && (
+                                                <div className="mt-2 flex items-center justify-end gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => copyAssistantReply(msg.content, idx)}
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700/50 transition-colors"
+                                                    >
+                                                        {copiedReplyIdx === idx ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                                                        <span>{copiedReplyIdx === idx ? 'Copied' : 'Copy'}</span>
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 ))}
-                                {agentLoading && <div className="rounded-lg border border-zinc-700 bg-zinc-950/60 p-3 text-xs text-zinc-400 space-y-2" role="status">
-                                    {activity.slice(-5,-1).map((line,i) => <p key={i} className="truncate">{line}</p>)}
-                                    <div className="flex items-center gap-2 text-purple-300">
-                                        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                                        <span className="truncate flex-1">{agentStatus}</span>
+
+                                {agentLoading && (
+                                    <div className="rounded-2xl border border-purple-500/25 bg-zinc-950/80 p-3.5 text-xs text-zinc-400 space-y-2" role="status">
+                                        {activity.slice(-4, -1).map((line, i) => (
+                                            <p key={i} className="truncate font-mono text-[11px] text-zinc-500">{line}</p>
+                                        ))}
+                                        <div className="flex items-center gap-2 text-purple-200 font-medium">
+                                            <Loader2 className="h-4 w-4 animate-spin shrink-0 text-purple-400" />
+                                            <span className="truncate flex-1">{agentStatus}</span>
+                                        </div>
                                     </div>
-                                </div>}
+                                )}
                             </div>
 
-                            {/* Chat Input with Model Switcher */}
-                            <div className="flex flex-col border-t border-zinc-800 bg-zinc-900/50">
-                                <div className="flex items-center gap-2 px-3 py-3">
-                                    {agentLoading && <button onClick={() => activeRequest.current?.abort()}
-                                        className="px-2 py-2 text-xs rounded-lg bg-red-500/20 text-red-300">Stop</button>}
-                                    <button title="Clear conversation" disabled={agentLoading} className="text-zinc-400 hover:text-white" onClick={() => { setAgentMessages([]); if (rememberChat) persistChat([]); }}>
-                                        <Trash2 size={15} />
-                                    </button>
+                            {/* Thumb-Friendly Sticky Composer */}
+                            <div className="flex flex-col border-t border-zinc-800 bg-zinc-900 pb-safe shrink-0">
+                                {(selectedFile || modifiedFiles.size > 0) && (
+                                    <div className="flex items-center gap-1.5 px-3 pt-2 overflow-x-auto scrollbar-none">
+                                        {selectedFile && settings.context && (
+                                            <button
+                                                type="button"
+                                                disabled={agentLoading}
+                                                onClick={() => askAgentAboutFile(selectedFile.path)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 hover:text-white active:bg-zinc-700 shrink-0 max-w-[200px]"
+                                            >
+                                                <AtSign className="h-3 w-3 text-purple-400 shrink-0" />
+                                                <span className="truncate">{selectedFile.name}</span>
+                                            </button>
+                                        )}
+                                        {modifiedFiles.size > 0 && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openDiffViewer()}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 shrink-0"
+                                                >
+                                                    <FileDiff className="h-3 w-3 shrink-0 text-amber-400" />
+                                                    <span>Diff {modifiedFiles.size}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={agentLoading}
+                                                    onClick={handleOpenCommitModal}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 shrink-0"
+                                                >
+                                                    <GitCommit className="h-3 w-3 shrink-0" />
+                                                    <span>Push {modifiedFiles.size}</span>
+                                                </button>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                                <div className="flex items-end gap-2 px-3 py-2.5">
                                     <textarea
-                                        rows={Math.min(5, Math.max(2, agentInput.split('\n').length))}
+                                        rows={Math.min(5, Math.max(1, agentInput.split('\n').length))}
                                         aria-label="Message the agent"
                                         value={agentInput}
                                         onChange={(e) => setAgentInput(e.target.value)}
@@ -1759,31 +2374,104 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                                 handleSendAgentMessage();
                                             }
                                         }}
-                                        className="min-w-0 flex-1 resize-none bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/20 transition-colors"
+                                        className="min-w-0 flex-1 min-h-[44px] max-h-36 resize-none bg-zinc-800/90 border border-zinc-700 rounded-2xl px-3.5 py-2.5 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/60 focus:ring-1 focus:ring-purple-500/30 transition-colors leading-snug"
                                         maxLength={48000}
-                                        placeholder={ready(connection) ? "Ask the agent anything..." : "Connect a provider above"}
+                                        placeholder={ready(connection) ? "Ask or describe a change…" : "Connect a provider above…"}
                                         disabled={agentLoading || chatLoading}
                                     />
-                                    <button
-                                        aria-label="Send message"
-                                        onClick={handleSendAgentMessage}
-                                        disabled={!ready(connection) || !agentInput.trim() || agentLoading || chatLoading || ['booting','stopping'].includes(containerStatus)}
-                                        className="p-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                                    >
-                                        <Send className="h-4 w-4" />
-                                    </button>
+                                    {agentLoading ? (
+                                        <button
+                                            type="button"
+                                            aria-label="Stop agent"
+                                            onClick={() => activeRequest.current?.abort()}
+                                            className="h-11 w-11 shrink-0 flex items-center justify-center rounded-2xl bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30 active:bg-red-500/40 transition-colors"
+                                        >
+                                            <Square className="h-4 w-4 fill-current" />
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            aria-label="Send message"
+                                            onClick={handleSendAgentMessage}
+                                            disabled={syncing || !ready(connection) || !agentInput.trim() || chatLoading || ['booting', 'stopping'].includes(containerStatus)}
+                                            className="h-11 w-11 shrink-0 flex items-center justify-center bg-purple-600 text-white rounded-2xl hover:bg-purple-500 active:bg-purple-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-purple-900/30"
+                                        >
+                                            <ArrowUp className="h-5 w-5" />
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>
                     )}
                 </div>
+
+                {/* Mobile Bottom Navigation Bar */}
+                <nav
+                    aria-label="IDE navigation"
+                    className="md:hidden grid grid-cols-5 bg-zinc-900/95 border-t border-zinc-800 shrink-0 pb-safe-sm z-30"
+                >
+                    <button
+                        type="button"
+                        onClick={() => { setShowAgentPanel(false); setShowMobileMenu(false); setShowSidebar(true); }}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showSidebar ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                    >
+                        <Folder className="h-5 w-5" />
+                        <span>Files</span>
+                        {modifiedFiles.size > 0 && (
+                            <span className="absolute top-1.5 right-[26%] min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-zinc-950 text-[9px] font-bold flex items-center justify-center">
+                                {modifiedFiles.size}
+                            </span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setBottomPanel(null); setShowMobileMenu(false); }}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && !bottomPanel ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                    >
+                        <Code2 className="h-5 w-5" />
+                        <span>Code</span>
+                        {selectedFile && modifiedFiles.has(selectedFile.path) && (
+                            <span className="absolute top-2 right-[30%] h-1.5 w-1.5 rounded-full bg-amber-400" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { setShowSidebar(false); setShowMobileMenu(false); setShowAgentPanel(true); }}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showAgentPanel ? 'text-purple-400' : 'text-purple-300/80 active:text-purple-300'}`}
+                    >
+                        <Bot className="h-5 w-5" />
+                        <span>Agent</span>
+                        {agentLoading && (
+                            <span className="absolute top-2 right-[28%] h-2 w-2 rounded-full bg-purple-400 animate-pulse" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setShowMobileMenu(false); setBottomPanel('terminal'); setTimeout(() => fitAddonRef.current?.fit(), 100); }}
+                        className={`flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'terminal' ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                    >
+                        <Terminal className="h-5 w-5" />
+                        <span>Term</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setShowMobileMenu(false); setBottomPanel('preview'); }}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'preview' ? 'text-emerald-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                    >
+                        <Eye className="h-5 w-5" />
+                        <span>Preview</span>
+                        {previewUrl && (
+                            <span className="absolute top-2 right-[28%] h-2 w-2 rounded-full bg-emerald-400" />
+                        )}
+                    </button>
+                </nav>
             </div>
 
             {/* ─── Commit Modal ──────────────────────────────────────── */}
             {
                 showCommitModal && (
-                    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                        <div className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[92dvh] overflow-y-auto">
+                    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
+                        <div className="bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto touch-scroll pb-safe sm:pb-0">
                             {/* Modal Header */}
                             <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
                                 <div className="flex items-center gap-2">
@@ -1791,7 +2479,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <h3 className="text-lg font-semibold text-white">Commit & Push</h3>
                                 </div>
                                 <button
-                                    disabled={isCommitting} onClick={() => setShowCommitModal(false)}
+                                    disabled={isCommitting} onClick={() => { setGithubToken(''); setShowCommitModal(false); }}
                                     className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
                                 >
                                     <X className="h-5 w-5" />
@@ -1809,21 +2497,82 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     <span className="text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded text-xs">{repoInfo.branch}</span>
                                 </div>
 
-                                {commitPath && <label className="block text-xs text-zinc-300">
-                                    Push one draft · {modifiedFiles.size} remaining
-                                    <select className="w-full mt-1 bg-zinc-800 border border-zinc-700 rounded p-2"
-                                        value={commitPath} disabled={isCommitting} onChange={event => {
-                                            setCommitPath(event.target.value);
-                                            setCommitMessage('Update ' + event.target.value);
-                                            setCommitError('');
-                                        }}>
-                                        {[...modifiedFiles].map(path => <option key={path}>{path}</option>)}
-                                    </select>
-                                    <details className="mt-2">
-                                        <summary className="cursor-pointer">Review full file being pushed</summary>
-                                        <pre className="mt-2 overflow-auto max-h-52 text-zinc-400">{drafts.current.get(commitPath)}</pre>
-                                    </details>
-                                </label>}
+                                {modifiedFiles.size > 0 && (
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between text-xs text-zinc-300">
+                                            <span className="font-medium">
+                                                Files to commit ({commitSelected.size}/{modifiedFiles.size})
+                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={isCommitting}
+                                                    onClick={() => {
+                                                        const all = new Set(modifiedFiles);
+                                                        setCommitSelected(all);
+                                                        setCommitMessage(all.size === 1 ? 'Update ' + [...all][0] : `Update ${all.size} files`);
+                                                    }}
+                                                    className="text-[11px] text-amber-400 hover:underline"
+                                                >
+                                                    All
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={isCommitting}
+                                                    onClick={() => setCommitSelected(new Set())}
+                                                    className="text-[11px] text-zinc-400 hover:underline"
+                                                >
+                                                    None
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="max-h-44 overflow-y-auto touch-scroll rounded-xl border border-zinc-800 bg-zinc-950/60 divide-y divide-zinc-800/70">
+                                            {[...modifiedFiles].map(filePath => {
+                                                const checked = commitSelected.has(filePath);
+                                                return (
+                                                    <div key={filePath} className="flex items-center gap-2 px-3 py-2 text-xs">
+                                                        <input
+                                                            type="checkbox"
+                                                            className="h-4 w-4 rounded accent-amber-500 shrink-0"
+                                                            disabled={isCommitting}
+                                                            checked={checked}
+                                                            onChange={() => {
+                                                                const next = new Set(commitSelected);
+                                                                if (checked) next.delete(filePath);
+                                                                else next.add(filePath);
+                                                                setCommitSelected(next);
+                                                            }}
+                                                        />
+                                                        <span className="font-mono text-zinc-200 truncate flex-1 min-w-0">{filePath}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openDiffViewer(filePath)}
+                                                            className="px-2 py-1 rounded text-[11px] text-amber-300 hover:bg-amber-500/15 shrink-0"
+                                                        >
+                                                            Diff
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={isCommitting}
+                                                            onClick={() => {
+                                                                if (window.confirm(`Revert changes to "${filePath}"?`)) revertFile(filePath);
+                                                            }}
+                                                            className="p-1 text-zinc-500 hover:text-red-300 shrink-0"
+                                                            title="Revert file"
+                                                        >
+                                                            <RotateCcw className="h-3.5 w-3.5" />
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        {commitSelected.size > 1 && (
+                                            <p className="text-[11px] text-emerald-400/90">
+                                                All {commitSelected.size} selected files will be pushed in one atomic commit.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
 
                                 {/* Commit Message */}
                                 <div>
@@ -1835,7 +2584,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         type="text"
                                         value={commitMessage}
                                         onChange={(e) => setCommitMessage(e.target.value)}
-                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors"
+                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors"
                                         placeholder="Describe your changes..."
                                         autoFocus
                                     />
@@ -1851,7 +2600,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                         type="password"
                                         value={githubToken}
                                         onChange={(e) => setGithubToken(e.target.value)}
-                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors font-mono"
+                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors font-mono"
                                         placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
                                     />
                                     <p className="text-[11px] text-zinc-600 mt-1">
@@ -1877,9 +2626,21 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
                                 {/* Success */}
                                 {commitSuccess && (
-                                    <div className="flex items-center gap-2 text-sm text-green-400 bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2">
-                                        <Check className="h-4 w-4" />
-                                        <span>{commitSuccess}</span>
+                                    <div className="flex items-center justify-between gap-2 text-sm text-green-400 bg-green-500/10 border border-green-500/20 rounded-xl px-3 py-2">
+                                        <span className="flex items-center gap-2 min-w-0">
+                                            <Check className="h-4 w-4 shrink-0" />
+                                            <span className="truncate">{commitSuccess}</span>
+                                        </span>
+                                        {commitUrl && (
+                                            <a
+                                                href={commitUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="text-xs underline text-emerald-300 shrink-0"
+                                            >
+                                                View →
+                                            </a>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -1887,7 +2648,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                             {/* Modal Footer */}
                             <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-zinc-900/50">
                                 <button
-                                    onClick={() => setShowCommitModal(false)}
+                                    onClick={() => { setGithubToken(''); setShowCommitModal(false); }}
                                     className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 rounded-lg hover:bg-zinc-800 transition-colors"
                                     disabled={isCommitting}
                                 >
@@ -1895,7 +2656,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                 </button>
                                 <button
                                     onClick={handleCommit}
-                                    disabled={!commitPath || isCommitting || !commitMessage.trim() || !githubToken.trim()}
+                                    disabled={!commitSelected.size || isCommitting || !commitMessage.trim() || !githubToken.trim()}
                                     className="flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     {isCommitting ? (
@@ -1916,10 +2677,30 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                 )
             }
 
+            {showDiffViewer && (
+                <DiffViewer
+                    files={diffEntries}
+                    activePath={diffActivePath}
+                    onSelectPath={setDiffActivePath}
+                    onRevertFile={revertFile}
+                    onOpenFile={(targetPath) => {
+                        const file = [...(container?.files || []), ...createdFiles].find(f => (f.relativePath || f.name) === targetPath);
+                        if (file) {
+                            handleSelectFile({ name: targetPath.split('/').pop()!, path: targetPath, file, children: [], isDir: false });
+                        }
+                    }}
+                    onCommitAll={() => {
+                        setShowDiffViewer(false);
+                        handleOpenCommitModal();
+                    }}
+                    onClose={() => setShowDiffViewer(false)}
+                />
+            )}
+
             {/* Save Container Modal */}
             {showSaveModal && (
-                <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
                         {/* Modal Header */}
                         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
                             <div className="flex items-center gap-3">
@@ -1942,7 +2723,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                         {/* Modal Body */}
                         <div className="p-5 space-y-4">
                             <p className="text-sm text-zinc-400">
-                                This sandbox is currently temporary. Save it with a password to keep it permanently and enable deletion.
+                                Save the imported snapshot with a password. Drafts stay in this browser tab. Push edits to GitHub to keep them across devices.
                             </p>
                             <div>
                                 <label className="block text-sm font-medium text-zinc-300 mb-2">
@@ -1954,7 +2735,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     value={savePassword}
                                     onChange={(e) => setSavePassword(e.target.value)}
                                     placeholder="Enter password..."
-                                    className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                                    className="w-full px-3 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                                     autoFocus
                                 />
                             </div>
@@ -1999,8 +2780,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
 
             {/* Delete Container Modal */}
             {showDeleteModal && (
-                <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+                <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
+                    <div className="bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
                         {/* Modal Header */}
                         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
                             <div className="flex items-center gap-3">
@@ -2035,7 +2816,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, onClose }) 
                                     value={deletePassword}
                                     onChange={(e) => setDeletePassword(e.target.value)}
                                     placeholder="Enter password..."
-                                    className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                                    className="w-full px-3 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
                                     autoFocus
                                 />
                             </div>

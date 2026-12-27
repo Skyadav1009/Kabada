@@ -25,8 +25,22 @@ export async function connectAccount(provider: 'openrouter' | 'puter', signal: A
         }
         const data = await new Promise<{ code?: string; token?: string }>((resolve, reject) => {
             signal.throwIfAborted();
-            signal.addEventListener('abort', () => reject(new Error('Sign-in timed out.')), { once: true });
-            channel.onmessage = e => resolve(e.data);
+            const closedCheck = window.setInterval(() => {
+                if (popup.closed) {
+                    window.clearInterval(closedCheck);
+                    reject(new Error('Sign-in popup was closed.'));
+                }
+            }, 500);
+            const onAbort = () => {
+                window.clearInterval(closedCheck);
+                reject(new Error('Sign-in timed out.'));
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            channel.onmessage = e => {
+                window.clearInterval(closedCheck);
+                signal.removeEventListener('abort', onAbort);
+                resolve(e.data);
+            };
         });
         signal.throwIfAborted();
         if (provider === 'puter' && data.token) {
@@ -48,5 +62,6 @@ export async function connectAccount(provider: 'openrouter' | 'puter', signal: A
         throw new Error('Sign-in failed. Retry or use a personal key.');
     } finally {
         channel.close();
+        try { if (popup && !popup.closed) popup.close(); } catch { /* cross-origin close */ }
     }
 }

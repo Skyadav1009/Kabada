@@ -27,8 +27,6 @@ if (missingEnvVars.length > 0) {
   process.exit(1);
 }
 
-// Debug: Print masked URI to verify it's being read correctly
-console.log('MongoDB URI loaded:', MONGODB_URI ? MONGODB_URI.replace(/:([^@]+)@/, ':****@') : 'NOT SET');
 console.log('Environment:', process.env.NODE_ENV || 'development');
 
 // Middleware
@@ -37,16 +35,18 @@ app.use(cors({
     'http://localhost:5173',
     'http://localhost:3000',
     'https://kabada.vercel.app',
+    "https://kabada.amplify.app"
     'https://kabada-mjhi.onrender.com'
   ],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Container-Access', 'X-Super-Admin-Token']
 }));
 // Repository context and draft batches can exceed Express's 100 KB default.
 app.use('/api/agent', express.json({ limit: '3mb' }));
 app.use('/api/sandbox', express.json({ limit: '6mb' }));
 app.use('/api/github/commit', express.json({ limit: '6mb' }));
+app.use('/api/github/commit-batch', express.json({ limit: '10mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -63,18 +63,33 @@ const io = new Server(server, {
 io.on('connection', (socket) => {
   console.log('🔌 Client connected:', socket.id);
 
-  // Join a container room for real-time updates
-  socket.on('join-container', (containerId) => {
-    socket.join(`container-${containerId}`);
-    console.log(`Socket ${socket.id} joined container-${containerId}`);
+  const { authorize } = require('./lib/containerAccess');
+  let timer;
+  let generation = 0;
+  socket.on('join-container', async (id, access) => {
+    const request = ++generation;
+    try {
+      const session = await authorize(id, access);
+      if (!session?.expiresAt || !socket.connected || generation !== request) return;
+      if (socket.data.room) socket.leave(socket.data.room);
+      clearTimeout(timer);
+      const room = 'container-' + id;
+      socket.data.room = room;
+      socket.join(room);
+      timer = setTimeout(() => socket.leave(room), Math.max(0, session.expiresAt - Date.now()));
+      timer.unref();
+    } catch {
+      socket.emit('join-failed');
+    }
   });
 
-  // Leave a container room
-  socket.on('leave-container', (containerId) => {
-    socket.leave(`container-${containerId}`);
-    console.log(`Socket ${socket.id} left container-${containerId}`);
+  socket.on('leave-container', () => {
+    generation++;
+    clearTimeout(timer);
+    if (socket.data.room) socket.leave(socket.data.room);
   });
 
+  socket.on('disconnect', () => clearTimeout(timer));
   socket.on('disconnect', () => {
     console.log('🔌 Client disconnected:', socket.id);
   });
@@ -109,7 +124,6 @@ app.get('/api/health', (req, res) => {
 });
 
 // Serve uploaded files statically (optional, for direct access)
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // MongoDB connection options
 const mongooseOptions = {

@@ -27,51 +27,8 @@ const RATE_LIMIT_WINDOW = 60000; // per minute
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
-/**
- * Parse a GitHub URL into { owner, repo, branch }.
- * Supports:
- *   https://github.com/owner/repo
- *   github.com/owner/repo
- *   https://github.com/owner/repo/tree/branch
- */
-function parseGitHubUrl(rawUrl) {
-    let url = rawUrl.trim();
+const { parseGitHubUrl, resolveBranch, validRepo, validBranch } = require('../lib/githubRepo');
 
-    // Strip protocol
-    url = url.replace(/^https?:\/\//, '');
-
-    // Must start with github.com
-    if (!url.startsWith('github.com/')) {
-        return null;
-    }
-
-    // Remove github.com/
-    url = url.replace('github.com/', '');
-
-    const parts = url.split('/').filter(Boolean);
-    if (parts.length < 2) return null;
-
-    const owner = parts[0];
-    const repo = parts[1].replace(/\.git$/, '');
-    let branch = 'main';
-
-    // Check for /tree/{branch} pattern
-    if (parts.length >= 4 && parts[2] === 'tree') {
-        branch = parts.slice(3).join('/');
-    }
-
-    // Validate owner and repo (alphanumeric, hyphens, underscores, dots)
-    const validPattern = /^[a-zA-Z0-9._-]+$/;
-    if (!validPattern.test(owner) || !validPattern.test(repo)) {
-        return null;
-    }
-
-    return { owner, repo, branch };
-}
-
-/**
- * Check if a file extension is blocked.
- */
 function isBlockedFile(filename) {
     const ext = path.extname(filename).toLowerCase();
     return BLOCKED_EXTENSIONS.has(ext);
@@ -90,14 +47,13 @@ function sanitizePath(filePath) {
         return null;
     }
 
-    // Reject path traversal
+    // Reject path traversal and sensitive/secret files
     const segments = normalized.split('/');
-    if (segments.some(s => s === '..')) {
+    if (segments.some(s => !s || s === '.' || s === '..' ||
+        /^(?:\.git|node_modules|\.env(?:\..*)?|\.npmrc|\.netrc|\.ssh|\.aws|\.pypirc|credentials(?:\.json)?|id_rsa|id_ed25519|.*\.(?:pem|key|p12))$/i.test(s))) {
         return null;
     }
 
-    // Reject hidden files at root (like .git internals)
-    // But allow common dotfiles like .gitignore, .env.example
     return normalized;
 }
 
@@ -130,23 +86,31 @@ function getMimeType(filename) {
 /**
  * Fetch a URL and return a Buffer. Follows redirects.
  */
-function fetchBuffer(url, headers = {}) {
+function fetchBuffer(url, redirects = 0) {
     return new Promise((resolve, reject) => {
         const proto = url.startsWith('https') ? https : http;
         const options = {
             headers: {
                 'User-Agent': 'Kabada-GitHub-Import/1.0',
-                ...headers,
+
             },
         };
 
         proto.get(url, options, (response) => {
             // Handle redirects (GitHub sends 302 for archive downloads)
             if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-                return fetchBuffer(response.headers.location, headers).then(resolve).catch(reject);
+                response.resume();
+                try {
+                    const target = new URL(response.headers.location, url);
+                    if (redirects >= 4 || !['https://codeload.github.com', 'https://github.com'].includes(target.origin)) {
+                        return reject(new Error('Invalid GitHub redirect'));
+                    }
+                    return fetchBuffer(target.href, redirects + 1).then(resolve, reject);
+                } catch (error) { return reject(error); }
             }
 
             if (response.statusCode !== 200) {
+                response.resume();
                 return reject(new Error(`HTTP ${response.statusCode}`));
             }
 
@@ -165,7 +129,7 @@ function fetchBuffer(url, headers = {}) {
 
             response.on('end', () => resolve(Buffer.concat(chunks)));
             response.on('error', reject);
-        }).on('error', reject);
+        }).on('error', reject).setTimeout(60000, function () { this.destroy(new Error('GitHub request timed out')); });
     });
 }
 
@@ -185,6 +149,7 @@ function fetchJson(url, headers = {}) {
 
         proto.get(url, options, (response) => {
             if (response.statusCode !== 200) {
+                response.resume();
                 return reject(new Error(`HTTP ${response.statusCode}`));
             }
 
@@ -195,7 +160,7 @@ function fetchJson(url, headers = {}) {
                 catch (e) { reject(new Error('Invalid JSON response')); }
             });
             response.on('error', reject);
-        }).on('error', reject);
+        }).on('error', reject).setTimeout(60000, function () { this.destroy(new Error('GitHub request timed out')); });
     });
 }
 
@@ -289,10 +254,6 @@ router.post('/import', async (req, res) => {
         }
 
         const { owner, repo } = parsed;
-        const branch = requestedBranch || parsed.branch;
-
-        console.log(`📦 GitHub import: ${owner}/${repo}@${branch}`);
-
         // 2. Fetch repo metadata to validate existence and check size
         const githubHeaders = {};
         if (process.env.GITHUB_TOKEN) {
@@ -306,11 +267,13 @@ router.post('/import', async (req, res) => {
                 githubHeaders
             );
         } catch (err) {
+            if (err.message !== 'HTTP 404') return res.status(502).json({ error: 'GitHub metadata request failed. Try again later.' });
             return res.status(404).json({
                 error: `Repository not found: ${owner}/${repo}. Make sure it's a public repository.`,
             });
         }
 
+        if (repoMeta.private) return res.status(404).json({ error: 'Only public repositories can be imported.' });
         // GitHub reports size in KB
         const repoSizeBytes = (repoMeta.size || 0) * 1024;
         if (repoSizeBytes > MAX_REPO_SIZE_BYTES) {
@@ -319,29 +282,18 @@ router.post('/import', async (req, res) => {
             });
         }
 
-        // 3. Download the ZIP archive
-        const zipUrl = `https://github.com/${owner}/${repo}/archive/refs/heads/${branch}.zip`;
+        const branch = resolveBranch(parsed, repoMeta, requestedBranch);
+        if (!branch) return res.status(400).json({ error: 'Missing or invalid Git branch' });
+        const ref = branch.split('/').map(encodeURIComponent).join('/');
         let zipBuffer;
         try {
-            zipBuffer = await fetchBuffer(zipUrl, githubHeaders);
+            zipBuffer = await fetchBuffer(`https://github.com/${owner}/${repo}/archive/refs/heads/${ref}.zip`);
         } catch (err) {
-            // Try 'master' branch if 'main' fails
-            if (branch === 'main') {
-                try {
-                    zipBuffer = await fetchBuffer(
-                        `https://github.com/${owner}/${repo}/archive/refs/heads/master.zip`,
-                        githubHeaders
-                    );
-                } catch (err2) {
-                    return res.status(404).json({
-                        error: `Could not download repository. Branch "${branch}" not found. Try specifying a branch.`,
-                    });
-                }
-            } else {
-                return res.status(404).json({
-                    error: `Could not download repository. Branch "${branch}" not found.`,
-                });
-            }
+            if (err.message.includes('exceeds')) return res.status(413).json({ error: err.message });
+            const missing = err.message === 'HTTP 404';
+            return res.status(missing ? 404 : 502).json({
+                error: missing ? `Branch "${branch}" not found.` : 'Could not download the GitHub archive. Try again.',
+            });
         }
 
         // 4. Extract ZIP and process files
@@ -399,6 +351,9 @@ router.post('/import', async (req, res) => {
                 continue;
             }
 
+            if (totalSize + entry.header.size > MAX_REPO_SIZE_BYTES) {
+                return res.status(413).json({ error: 'Extracted repository exceeds the size limit' });
+            }
             const buffer = entry.getData();
 
             // Skip empty files (Cloudinary rejects 0-byte uploads)
@@ -454,10 +409,11 @@ router.post('/import', async (req, res) => {
         });
 
         // 6. Upload files to Cloudinary and populate container.files
-        const uploadPromises = files.map(async (file) => {
+        const uploadFile = async (file) => {
             try {
                 const result = await uploadToCloudinary(file.buffer, file.filename);
                 return {
+                    blobSha: crypto.createHash('sha1').update('blob ' + file.size + '\0').update(file.buffer).digest('hex'),
                     filename: result.publicId,
                     originalName: file.filename,
                     mimetype: file.mimetype,
@@ -471,16 +427,16 @@ router.post('/import', async (req, res) => {
                 console.error(`Failed to upload ${file.filename}:`, err.message);
                 return null;
             }
-        });
+        };
 
-        // Upload in batches of 10 to avoid overwhelming Cloudinary
-        const BATCH_SIZE = 10;
         const uploadedFiles = [];
-        for (let i = 0; i < uploadPromises.length; i += BATCH_SIZE) {
-            const batch = uploadPromises.slice(i, i + BATCH_SIZE);
-            const results = await Promise.all(batch);
+        const batchSize = 10;
+        for (let i = 0; i < files.length; i += batchSize) {
+            const results = await Promise.all(files.slice(i, i + batchSize).map(uploadFile));
             uploadedFiles.push(...results.filter(Boolean));
         }
+        skippedCount += files.length - uploadedFiles.length;
+        totalSize = uploadedFiles.reduce((size, file) => size + file.size, 0);
 
         if (uploadedFiles.length === 0) {
             return res.status(500).json({ error: 'Failed to upload repository files' });
@@ -520,6 +476,13 @@ router.post('/import', async (req, res) => {
 // Quick repo info lookup (for preview before import)
 router.get('/info', async (req, res) => {
     try {
+        const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
+        if (!checkRateLimit(clientIp)) {
+            return res.status(429).json({
+                error: 'Too many requests. Please wait a minute and try again.',
+            });
+        }
+
         const { url: repoUrl } = req.query;
 
         if (!repoUrl) {
@@ -541,10 +504,14 @@ router.get('/info', async (req, res) => {
             githubHeaders
         );
 
+        if (repoMeta.private) {
+            return res.status(404).json({ error: 'Only public repositories can be accessed.' });
+        }
+
         res.json({
             owner: parsed.owner,
             repo: parsed.repo,
-            branch: parsed.branch,
+            branch: resolveBranch(parsed, repoMeta),
             description: repoMeta.description || '',
             stars: repoMeta.stargazers_count || 0,
             forks: repoMeta.forks_count || 0,
@@ -574,8 +541,7 @@ router.post('/commit', async (req, res) => {
         }
 
         // Validate owner/repo format
-        const validPattern = /^[a-zA-Z0-9._-]+$/;
-        if (!validPattern.test(owner) || !validPattern.test(repo)) {
+        if (!validRepo(owner, repo) || !validBranch(branch) || typeof filePath !== 'string' || typeof content !== 'string') {
             return res.status(400).json({ error: 'Invalid owner or repo name' });
         }
 
@@ -598,12 +564,21 @@ router.post('/commit', async (req, res) => {
                 `https://api.github.com/repos/${owner}/${repo}/contents/${safePath.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(branch)}`,
                 githubHeaders
             );
+            if (Array.isArray(fileInfo)) {
+                return res.status(400).json({ error: 'Target path is a directory, not a file.' });
+            }
             currentSha = fileInfo.sha;
         } catch (err) {
-            // File doesn't exist yet — that's fine, we'll create it
+            if (err.message !== 'HTTP 404') throw err;
             console.log(`File ${safePath} not found in ${owner}/${repo}, will create new file`);
         }
 
+        // A null SHA identifies a draft created in the IDE. Existing imports
+        // carry the Git blob identifier for the exact bytes the editor read.
+        const { expectedSha } = req.body;
+        if (expectedSha !== undefined && expectedSha !== currentSha) {
+            return res.status(409).json({ error: 'The file changed on GitHub. Your draft is intact. Re-import and merge the latest version before pushing.' });
+        }
         // 2. Encode content to base64
         const contentBase64 = Buffer.from(content, 'utf-8').toString('base64');
 
@@ -654,6 +629,7 @@ router.post('/commit', async (req, res) => {
             });
 
             request.on('error', reject);
+            request.setTimeout(60000, () => request.destroy(new Error('GitHub commit timed out')));
             request.write(bodyStr);
             request.end();
         });
@@ -695,6 +671,189 @@ router.post('/commit', async (req, res) => {
                         ? 'Repository or branch not found.'
                         : 'Failed to commit changes. Please try again.',
         });
+    }
+});
+
+function githubRequest(method, urlStr, bodyObj, headers) {
+    return new Promise((resolve, reject) => {
+        const urlObj = new URL(urlStr);
+        const bodyStr = bodyObj !== undefined ? JSON.stringify(bodyObj) : null;
+        const reqHeaders = {
+            ...headers,
+            ...(bodyStr !== null ? {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(bodyStr),
+            } : {}),
+        };
+        const request = https.request({
+            hostname: urlObj.hostname,
+            path: urlObj.pathname + urlObj.search,
+            method,
+            headers: reqHeaders,
+        }, (response) => {
+            let data = '';
+            response.on('data', (chunk) => { data += chunk; });
+            response.on('end', () => {
+                try {
+                    const parsed = data ? JSON.parse(data) : {};
+                    if (response.statusCode >= 200 && response.statusCode < 300) {
+                        resolve(parsed);
+                    } else {
+                        const err = new Error(parsed.message || `GitHub API error: ${response.statusCode}`);
+                        err.statusCode = response.statusCode;
+                        reject(err);
+                    }
+                } catch {
+                    const err = new Error(`Failed to parse GitHub response (${response.statusCode})`);
+                    err.statusCode = response.statusCode;
+                    reject(err);
+                }
+            });
+            response.on('error', reject);
+        });
+        request.on('error', reject);
+        request.setTimeout(60000, () => request.destroy(new Error('GitHub request timed out')));
+        if (bodyStr !== null) request.write(bodyStr);
+        request.end();
+    });
+}
+
+// ─── ROUTE: POST /api/github/commit-batch ────────────────────────────
+// Atomically commit multiple created/updated files in a single Git commit.
+router.post('/commit-batch', async (req, res) => {
+    try {
+        const { owner, repo, branch, files, commitMessage, token } = req.body;
+        if (!owner || !repo || !branch || !Array.isArray(files) || !files.length || !commitMessage || !token) {
+            return res.status(400).json({
+                error: 'Missing required fields: owner, repo, branch, files, commitMessage, token',
+            });
+        }
+        if (!validRepo(owner, repo) || !validBranch(branch) || typeof commitMessage !== 'string' || !commitMessage.trim() || typeof token !== 'string') {
+            return res.status(400).json({ error: 'Invalid repository, branch, message, or token' });
+        }
+        if (files.length > 50) {
+            return res.status(400).json({ error: 'Maximum 50 files per batch commit' });
+        }
+
+        const seen = new Set();
+        const normalized = [];
+        for (const item of files) {
+            if (!item || typeof item.path !== 'string' || typeof item.content !== 'string') {
+                return res.status(400).json({ error: 'Each file must include string path and content' });
+            }
+            const safe = sanitizePath(item.path);
+            if (!safe) {
+                return res.status(400).json({ error: `Invalid or restricted file path: ${item.path}` });
+            }
+            if (seen.has(safe)) {
+                return res.status(400).json({ error: `Duplicate file path in batch: ${safe}` });
+            }
+            seen.add(safe);
+            normalized.push({ path: safe, content: item.content, expectedSha: item.expectedSha });
+        }
+
+        const githubHeaders = {
+            Authorization: `token ${token}`,
+            Accept: 'application/vnd.github.v3+json',
+            'User-Agent': 'Kabada-GitHub-IDE/1.0',
+        };
+        const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
+        const apiBase = `https://api.github.com/repos/${owner}/${repo}`;
+
+        // 1. Get current branch HEAD commit & base tree
+        const refData = await githubRequest('GET', `${apiBase}/git/ref/heads/${encodedBranch}`, undefined, githubHeaders);
+        const baseCommitSha = refData.object?.sha;
+        if (!baseCommitSha) throw new Error('Could not resolve branch HEAD commit');
+
+        const baseCommit = await githubRequest('GET', `${apiBase}/git/commits/${baseCommitSha}`, undefined, githubHeaders);
+        const baseTreeSha = baseCommit.tree?.sha;
+        if (!baseTreeSha) throw new Error('Could not resolve base tree');
+
+        // 2. Conflict-check files carrying expectedSha before creating any objects
+        for (const file of normalized) {
+            if (file.expectedSha === undefined) continue;
+            let currentSha = null;
+            try {
+                const encodedPath = file.path.split('/').map(encodeURIComponent).join('/');
+                const info = await fetchJson(
+                    `${apiBase}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`,
+                    githubHeaders
+                );
+                if (Array.isArray(info)) {
+                    return res.status(400).json({ error: `Target path is a directory: ${file.path}` });
+                }
+                currentSha = info.sha;
+            } catch (err) {
+                if (err.message !== 'HTTP 404') throw err;
+            }
+            if (currentSha !== file.expectedSha) {
+                return res.status(409).json({
+                    error: `Conflict: "${file.path}" changed on GitHub. Your drafts are intact. Re-import and merge before pushing.`,
+                });
+            }
+        }
+
+        // 3. Create blobs in small batches
+        const createdFiles = [];
+        for (let i = 0; i < normalized.length; i += 5) {
+            const batch = normalized.slice(i, i + 5);
+            const results = await Promise.all(batch.map(async (file) => {
+                const blob = await githubRequest(
+                    'POST',
+                    `${apiBase}/git/blobs`,
+                    { content: file.content, encoding: 'utf-8' },
+                    githubHeaders
+                );
+                return { path: file.path, sha: blob.sha };
+            }));
+            createdFiles.push(...results);
+        }
+
+        // 4. Create new tree & commit
+        const tree = createdFiles.map(f => ({
+            path: f.path,
+            mode: '100644',
+            type: 'blob',
+            sha: f.sha,
+        }));
+        const newTree = await githubRequest(
+            'POST',
+            `${apiBase}/git/trees`,
+            { base_tree: baseTreeSha, tree },
+            githubHeaders
+        );
+        const newCommit = await githubRequest(
+            'POST',
+            `${apiBase}/git/commits`,
+            { message: commitMessage.trim(), tree: newTree.sha, parents: [baseCommitSha] },
+            githubHeaders
+        );
+
+        // 5. Fast-forward branch ref atomically
+        await githubRequest(
+            'PATCH',
+            `${apiBase}/git/refs/heads/${encodedBranch}`,
+            { sha: newCommit.sha, force: false },
+            githubHeaders
+        );
+
+        console.log(`✅ GitHub batch commit: ${createdFiles.length} file(s) → ${owner}/${repo}@${branch}`);
+        res.json({
+            success: true,
+            commitSha: newCommit.sha || '',
+            commitUrl: newCommit.html_url || `https://github.com/${owner}/${repo}/commit/${newCommit.sha || ''}`,
+            files: createdFiles,
+        });
+    } catch (error) {
+        console.error('GitHub batch commit error:', error);
+        const msg = error.message || 'Failed to commit batch to GitHub';
+        const rawStatus = error.statusCode;
+        let statusCode = 500;
+        if (rawStatus === 401 || msg.includes('Bad credentials') || msg.includes('401')) statusCode = 401;
+        else if (rawStatus === 403 || msg.includes('403') || msg.includes('forbidden')) statusCode = 403;
+        else if (rawStatus === 404 || msg.includes('Not Found') || msg.includes('404')) statusCode = 404;
+        else if (rawStatus === 409 || rawStatus === 422 || msg.includes('409') || msg.includes('fast forward')) statusCode = 409;
+        res.status(statusCode).json({ error: msg });
     }
 });
 

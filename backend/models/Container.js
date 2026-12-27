@@ -9,6 +9,7 @@ const fileSchema = new mongoose.Schema({
   path: { type: String, required: true }, // Cloudinary URL or local path
   publicId: { type: String, default: '' }, // Cloudinary public_id for deletion
   resourceType: { type: String, default: 'auto' }, // Cloudinary resource type
+  blobSha: String,
   relativePath: { type: String, default: '' }, // Folder path for folder uploads
   createdAt: { type: Date, default: Date.now }
 });
@@ -54,6 +55,7 @@ const containerSchema = new mongoose.Schema({
     type: Number,
     default: 0 // 0 means unlimited views
   },
+  closedAt: Date,
   currentViews: {
     type: Number,
     default: 0
@@ -95,6 +97,7 @@ const containerSchema = new mongoose.Schema({
 // Hash passwords before saving
 containerSchema.pre('save', async function (next) {
   try {
+    if (!this.isModified('passwordHash') && !this.isModified('adminPasswordHash')) return next();
     const salt = await bcrypt.genSalt(10);
 
     if (this.isModified('passwordHash')) {
@@ -141,6 +144,7 @@ containerSchema.methods.toSafeObject = function () {
       name: f.originalName,
       type: f.mimetype,
       size: f.size,
+      blobSha: f.blobSha,
       relativePath: f.relativePath || '',
       createdAt: f.createdAt
     })),
@@ -167,7 +171,7 @@ containerSchema.methods.toSummary = function () {
     id: this._id,
     name: this.name,
     fileCount: this.files.length,
-    hasText: !!this.textContent,
+    hasText: Boolean(this.textContent || (Array.isArray(this.clipboards) && this.clipboards.some(c => c.content && c.content.trim()))),
     maxViews: this.maxViews,
     currentViews: this.currentViews,
     readOnly: this.readOnly,

@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { finalLifetime, Session } = require('./lib/containerAccess');
 const Container = require('./models/Container');
 const { v2: cloudinary } = require('cloudinary');
 const fs = require('fs');
@@ -27,6 +28,21 @@ const deleteContainerFiles = async (container) => {
   }
 };
 
+const cleanupClosedContainers = async () => {
+  const expired = { closedAt: { $lte: new Date(Date.now() - finalLifetime) } };
+  try {
+    for (const { _id } of await Container.find(expired).select('_id')) {
+      const claimed = await Container.findOneAndDelete({ _id, ...expired });
+      if (claimed) {
+        await Session.deleteMany({ container: claimed._id });
+        await deleteContainerFiles(claimed);
+      }
+    }
+  } catch (err) {
+    console.error('Could not clean up closed containers', err);
+  }
+};
+
 // Cleanup temporary containers (GitHub imports not saved by user)
 const cleanupTemporaryContainers = async () => {
   console.log('🧹 Starting cleanup of temporary containers...');
@@ -46,8 +62,11 @@ const cleanupTemporaryContainers = async () => {
 
     for (const container of temporaryContainers) {
       console.log(`Deleting temporary container: ${container.name} (${container._id})`);
-      await deleteContainerFiles(container);
-      await Container.findByIdAndDelete(container._id);
+      const claimed = await Container.findOneAndDelete({ _id: container._id, isTemporary: true });
+      if (claimed) {
+        await Session.deleteMany({ container: claimed._id });
+        await deleteContainerFiles(claimed);
+      }
     }
 
     if (temporaryContainers.length > 0) {
@@ -77,8 +96,11 @@ const cleanupUnusedContainers = async () => {
 
     for (const container of staleContainers) {
       console.log(`Deleting container: ${container.name} (${container._id})`);
-      await deleteContainerFiles(container);
-      await Container.findByIdAndDelete(container._id);
+      const claimed = await Container.findOneAndDelete({ _id: container._id, lastAccessed: { $lt: cutoffDate } });
+      if (claimed) {
+        await Session.deleteMany({ container: claimed._id });
+        await deleteContainerFiles(claimed);
+      }
     }
 
     if (staleContainers.length > 0) {
@@ -99,6 +121,7 @@ const initCronJobs = () => {
   cron.schedule('0 0 * * *', cleanupUnusedContainers);
   console.log('⏰ Stale container cleanup cron job scheduled (Daily at 00:00).');
 
+  cron.schedule('*/5 * * * *', cleanupClosedContainers);
   // Run temporary container cleanup every hour
   cron.schedule('0 * * * *', cleanupTemporaryContainers);
   console.log('⏰ Temporary container cleanup cron job scheduled (Hourly).');

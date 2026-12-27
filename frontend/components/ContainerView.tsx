@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { Container, FileMeta, Message, Clipboard } from '../types';
-import { updateContainerText, addFileToContainer, addFilesToContainer, addFileWithProgress, removeFileFromContainer, getFileDownloadUrl, getDownloadAllUrl, sendMessage, uploadChatImage, getUploadedImageUrl, createClipboard, updateClipboard, deleteClipboard } from '../services/storageService';
+import { containerAccess, updateContainerText, addFileToContainer, addFilesToContainer, addFileWithProgress, removeFileFromContainer, getFileDownloadUrl, getDownloadAllUrl, sendMessage, uploadChatImage, getUploadedImageUrl, createClipboard, updateClipboard, deleteClipboard } from '../services/storageService';
 import JSZip from 'jszip';
 import Button from './Button';
 import { useToast } from './Toast';
@@ -11,7 +11,7 @@ import PDFSlideshow from './PDFSlideshow';
 import { FileText, Upload, Trash2, Download, Copy, Save, Check, RefreshCw, MessageCircle, Send, Image as ImageIcon, CloudUpload, File, FileVideo, FileAudio, FileArchive, FileCode, FileSpreadsheet, Presentation, FileType, Play, Eye, Share2, FolderDown, FolderUp, Search, Plus, Settings, Pin, PinOff } from 'lucide-react';
 
 // Socket.IO server URL (matches API_BASE without /api)
-const SOCKET_URL = (import.meta as any).env.VITE_API_URL ? (import.meta as any).env.VITE_API_URL.replace('/api', '') : 'https://kabada-mjhi.onrender.com';
+const SOCKET_URL = (import.meta as any).env.VITE_API_URL ? (import.meta as any).env.VITE_API_URL.replace('/api', '') : 'http://localhost:5000';
 
 interface ContainerViewProps {
   container: Container;
@@ -107,7 +107,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
     });
 
     // Join the container room
-    socketRef.current.emit('join-container', container.id);
+    socketRef.current.emit('join-container', container.id, containerAccess(container.id));
 
     // Listen for new messages
     socketRef.current.on('new-message', (message: Message) => {
@@ -155,7 +155,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
           setClipboards(prev => prev.map(c =>
             c.id === selectedClipboardId ? { ...c, content: text } : c
           ));
-          await updateClipboard(container.id, selectedClipboardId, { content: text }, adminPassword);
+          await updateClipboard(container.id, selectedClipboardId, { content: text });
         }
         setSaveStatus('saved');
         setTextSaved(true);
@@ -170,7 +170,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
     }, 1000); // 1-second debounce
 
     return () => clearTimeout(autoSaveTimer);
-  }, [text, selectedClipboardId, container.id]);
+  }, [text, selectedClipboardId, container.id, clipboards]);
 
   const handleCreateClipboard = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,11 +178,13 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
     setIsCreatingClipboard(true);
     try {
-      const newCb = await createClipboard(container.id, newClipboardName, adminPassword);
+      const newCb = await createClipboard(container.id, newClipboardName);
       setNewClipboardName('');
       toast.success('Clipboard created');
+      setClipboards(prev => [...prev, newCb]);
+      setSelectedClipboardId(newCb.id);
+      setText(newCb.content || '');
       await refreshContainer();
-      handleSelectClipboard(newCb.id);
     } catch (error: any) {
       toast.error(error.message || 'Failed to create clipboard');
     } finally {
@@ -197,7 +199,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
     }
     if (confirm('Are you sure you want to delete this clipboard?')) {
       try {
-        await deleteClipboard(container.id, clipboardId, adminPassword);
+        await deleteClipboard(container.id, clipboardId);
         toast.success('Clipboard deleted');
         if (selectedClipboardId === clipboardId) {
           setSelectedClipboardId(null);
@@ -218,7 +220,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
       const isPinned = !cb.pinned;
       // Optimistic upate
       setClipboards(prev => prev.map(c => c.id === clipboardId ? { ...c, pinned: isPinned } : c));
-      await updateClipboard(container.id, clipboardId, { pinned: isPinned }, adminPassword);
+      await updateClipboard(container.id, clipboardId, { pinned: isPinned });
       toast.success(isPinned ? 'Clipboard pinned to top' : 'Clipboard unpinned');
       refreshContainer();
     } catch (error) {
@@ -288,9 +290,9 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
       if (zipFile.size > 5 * 1024 * 1024) {
         await addFileWithProgress(container.id, zipFile, (percent) => {
           setUploadPercent(50 + Math.round(percent / 2)); // 50-100% for uploading
-        }, adminPassword);
+        });
       } else {
-        await addFileToContainer(container.id, zipFile, adminPassword);
+        await addFileToContainer(container.id, zipFile);
         setUploadPercent(100);
       }
 
@@ -353,13 +355,12 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
           await addFileWithProgress(container.id, file, (percent) => {
             const overallPercent = ((completedFiles + percent / 100) / totalFiles) * 100;
             setUploadPercent(Math.round(overallPercent));
-          }, adminPassword);
+          });
         } else {
-          await addFileToContainer(container.id, file, adminPassword);
-          completedFiles++;
-          setUploadPercent(Math.round((completedFiles / totalFiles) * 100));
+          await addFileToContainer(container.id, file);
         }
         completedFiles++;
+        setUploadPercent(Math.round((completedFiles / totalFiles) * 100));
       }
       refreshContainer();
     } catch (error: any) {
@@ -504,7 +505,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
   const handleRemoveFile = async (fileId: string) => {
     if (confirm('Are you sure you want to delete this file?')) {
       try {
-        await removeFileFromContainer(container.id, fileId, adminPassword);
+        await removeFileFromContainer(container.id, fileId);
         toast.success('File deleted');
         refreshContainer();
       } catch {
@@ -549,7 +550,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
         imageUrl = await uploadChatImage(container.id, pastedImage);
       }
 
-      await sendMessage(container.id, chatRole, chatMessage, imageUrl);
+      await sendMessage(container.id, hasWriteAccess ? chatRole : 'visitor', chatMessage, imageUrl);
       setChatMessage('');
       setPastedImage(null);
       setPastedImagePreview('');
@@ -1038,29 +1039,31 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
           {activeTab === 'chat' && (
             <div className="h-full flex flex-col" style={{ minHeight: '350px' }}>
               {/* Role selector */}
-              <div className="mb-3 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:space-x-4">
-                <span className="text-sm text-zinc-400">Chat as:</span>
-                <div className="flex rounded-md overflow-hidden border border-zinc-700 w-full sm:w-auto">
-                  <button
-                    onClick={() => setChatRole('owner')}
-                    className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'owner'
-                      ? 'bg-amber-500 text-zinc-900'
-                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                      }`}
-                  >
-                    Owner
-                  </button>
-                  <button
-                    onClick={() => setChatRole('visitor')}
-                    className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'visitor'
-                      ? 'bg-amber-500 text-zinc-900'
-                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                      }`}
-                  >
-                    Visitor
-                  </button>
+              {hasWriteAccess && (
+                <div className="mb-3 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:space-x-4">
+                  <span className="text-sm text-zinc-400">Chat as:</span>
+                  <div className="flex rounded-md overflow-hidden border border-zinc-700 w-full sm:w-auto">
+                    <button
+                      onClick={() => setChatRole('owner')}
+                      className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'owner'
+                        ? 'bg-amber-500 text-zinc-900'
+                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                        }`}
+                    >
+                      Owner
+                    </button>
+                    <button
+                      onClick={() => setChatRole('visitor')}
+                      className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'visitor'
+                        ? 'bg-amber-500 text-zinc-900'
+                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                        }`}
+                    >
+                      Visitor
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Messages */}
               <div className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg overflow-y-auto p-3 sm:p-4 space-y-3" style={{ maxHeight: '250px', minHeight: '150px' }}>

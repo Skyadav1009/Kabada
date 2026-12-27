@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { AgentFileChange } from '../types';
 
 // Show the changed span, collapsing matching leading and trailing lines.
@@ -11,13 +12,29 @@ export default React.memo(function ChangePreview({ file }: { file: AgentFileChan
     while (tail < length - start && before[before.length - tail - 1] === after[after.length - tail - 1]) tail++;
     const removed = before.slice(start, before.length - tail);
     const added = after.slice(start, after.length - tail);
-    return <details className="text-xs">
-        <summary className="cursor-pointer px-3 py-2 text-zinc-400 break-all">
-            {file.path} · line {start + 1}
-        </summary>
-        <div className="max-h-56 overflow-auto text-[11px]">
-            {!!removed.length && <pre className="px-2 py-1 bg-red-500/10 text-red-200">{removed.map(s => '- ' + s).join('\n')}</pre>}
-            {!!added.length && <pre className="px-2 py-1 bg-emerald-500/10 text-emerald-200">{added.map(s => '+ ' + s).join('\n')}</pre>}
-        </div>
-    </details>;
+
+    return (
+        <details className="group text-xs min-w-0">
+            <summary className="flex items-center gap-2 cursor-pointer px-3 py-2.5 text-zinc-400 hover:text-zinc-200 select-none list-none [&::-webkit-details-marker]:hidden">
+                <ChevronRight size={13} className="shrink-0 transition-transform group-open:rotate-90 text-zinc-500" />
+                <span className="text-[11px] font-mono text-zinc-400 shrink-0">L{start + 1}</span>
+                <span className="ml-auto flex items-center gap-1.5 text-[11px] font-mono shrink-0">
+                    {added.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">+{added.length}</span>
+                    )}
+                    {removed.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-300">-{removed.length}</span>
+                    )}
+                </span>
+            </summary>
+            <div className="max-h-60 overflow-auto touch-scroll border-t border-zinc-800/80 text-[11px] leading-relaxed font-mono bg-zinc-950/80">
+                {!!removed.length && (
+                    <pre className="px-3 py-1.5 bg-red-500/10 text-red-200 whitespace-pre overflow-x-auto">{removed.map(s => '- ' + s).join('\n')}</pre>
+                )}
+                {!!added.length && (
+                    <pre className="px-3 py-1.5 bg-emerald-500/10 text-emerald-200 whitespace-pre overflow-x-auto">{added.map(s => '+ ' + s).join('\n')}</pre>
+                )}
+            </div>
+        </details>
+    );
 });

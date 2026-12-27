@@ -1,5 +1,17 @@
 const express = require('express');
 const router = express.Router();
+const { issueSession, requireAccess, available, Session } = require('../lib/containerAccess');
+const bcrypt = require('bcryptjs');
+const escapeQuery = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  next();
+});
+router.param('id', (_req, res, next, id) => {
+  if (!/^[a-f\d]{24}$/i.test(id)) return res.status(404).json({ error: 'Container not found' });
+  next();
+});
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -10,18 +22,30 @@ const { v2: cloudinary } = require('cloudinary');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const Container = require('../models/Container');
 
+const isValidDiscordWebhook = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const allowedHosts = new Set(['discord.com', 'discordapp.com', 'canary.discord.com', 'ptb.discord.com']);
+    return allowedHosts.has(parsed.hostname.toLowerCase()) && parsed.pathname.startsWith('/api/webhooks/');
+  } catch {
+    return false;
+  }
+};
+
 // Helper to send Discord webhook
 const sendDiscordWebhook = (webhookUrl, container, files) => {
-  if (!webhookUrl) return;
+  if (!isValidDiscordWebhook(webhookUrl)) return;
   try {
-    const proto = webhookUrl.startsWith('https') ? https : http;
-    const filesList = files.slice(0, 10).map(f => `- **${f.originalName}** (${(f.size / 1024 / 1024).toFixed(2)} MB)`).join('\\n');
-    const overLimit = files.length > 10 ? `\\n*...and ${files.length - 10} more*` : '';
+    const proto = https;
+    const filesList = files.slice(0, 10).map(f => `- **${f.originalName}** (${(f.size / 1024 / 1024).toFixed(2)} MB)`).join('\n');
+    const overLimit = files.length > 10 ? `\n*...and ${files.length - 10} more*` : '';
 
     const payload = JSON.stringify({
       embeds: [{
         title: `📤 New File Upload (${files.length})`,
-        description: `New files have been uploaded to **${container.name}**.\\n\\n${filesList}${overLimit}`,
+        description: `New files have been uploaded to **${container.name}**.\n\n${filesList}${overLimit}`,
         color: 15309328 // Amber color
       }]
     });
@@ -100,18 +124,21 @@ router.post('/', async (req, res) => {
   try {
     const { name, password, maxViews, isReadOnly, adminPassword } = req.body;
 
-    if (!name || !password) {
+    if (typeof name !== 'string' || !name.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Name and password are required' });
     }
 
     // If readOnly is true, adminPassword is required
-    if (isReadOnly && !adminPassword) {
-      return res.status(400).json({ error: 'Admin password is required when Read-Only mode is enabled' });
+    if (maxViews != null && (!Number.isSafeInteger(Number(maxViews)) || Number(maxViews) < 0)) {
+      return res.status(400).json({ error: 'View limit must be a non-negative integer' });
+    }
+    if (isReadOnly && (typeof adminPassword !== 'string' || !adminPassword || adminPassword === password)) {
+      return res.status(400).json({ error: 'Choose a separate admin password for read-only mode' });
     }
 
     // Check if container name already exists (case-insensitive)
     const existing = await Container.findOne({
-      name: { $regex: new RegExp(`^${name}$`, 'i') }
+      name: { $regex: new RegExp('^' + escapeQuery(name.trim()) + '$', 'i') }
     });
 
     if (existing) {
@@ -119,7 +146,7 @@ router.post('/', async (req, res) => {
     }
 
     const container = new Container({
-      name,
+      name: name.trim(),
       passwordHash: password, // Will be hashed by pre-save middleware
       adminPasswordHash: isReadOnly ? adminPassword : '', // Will be hashed by pre-save
       readOnly: !!isReadOnly,
@@ -133,6 +160,7 @@ router.post('/', async (req, res) => {
       safeContainer.isAdmin = true;
     }
 
+    safeContainer.session = await issueSession(container, !!isReadOnly);
     res.status(201).json(safeContainer);
   } catch (error) {
     console.error('Create container error:', error);
@@ -143,7 +171,7 @@ router.post('/', async (req, res) => {
 // Get all recent containers (for homepage listing)
 router.get('/recent', async (req, res) => {
   try {
-    const containers = await Container.find({})
+    const containers = await Container.find(available)
       .sort({ createdAt: -1 })
       .limit(50);
 
@@ -159,12 +187,13 @@ router.get('/search', async (req, res) => {
   try {
     const { q } = req.query;
 
-    if (!q || q.trim().length === 0) {
+    if (typeof q !== 'string' || !q.trim()) {
       return res.json([]);
     }
 
     const containers = await Container.find({
-      name: { $regex: q, $options: 'i' }
+      ...available,
+      name: { $regex: escapeQuery(q.trim()), $options: 'i' }
     })
       .sort({ createdAt: -1 })
       .limit(20);
@@ -216,6 +245,7 @@ router.post('/:id/verify', async (req, res) => {
       isValid = true;
       isAdmin = false; // Temporary containers are not admin-controlled
     } else {
+      if (typeof password !== 'string' || !password) return res.status(401).json({ error: 'Incorrect password' });
       isValid = await container.verifyPassword(password);
 
       // If regular password fails and it's a read-only container, check admin password
@@ -231,46 +261,26 @@ router.post('/:id/verify', async (req, res) => {
       return res.status(401).json({ error: 'Incorrect password' });
     }
 
-    // Return the safe object with an extra isAdmin flag
-    const safeContainer = container.toSafeObject();
+    // Reserve one view atomically. A last viewer can still download files
+    // through this session, while new unlocks and listings stop immediately.
+    const now = new Date();
+    const opened = await Container.findOneAndUpdate({
+      _id: container._id, passwordHash: container.passwordHash, ...available
+    }, [
+      { $set: { currentViews: { $add: [{ $ifNull: ['$currentViews', 0] }, 1] }, lastAccessed: now } },
+      { $set: { closedAt: { $cond: [
+        { $and: [{ $gt: ['$maxViews', 0] }, { $gte: ['$currentViews', '$maxViews'] }] }, now, '$$REMOVE'
+      ] } } }
+    ], { new: true });
+    if (!opened) return res.status(410).json({ error: 'View limit reached or access changed.' });
+    const safeContainer = opened.toSafeObject();
     safeContainer.isAdmin = isAdmin;
-
-    // Attach webhookUrl if user has access
-    if (isAdmin || !container.readOnly) {
-      safeContainer.webhookUrl = container.webhookUrl || '';
+    if (isAdmin || !opened.readOnly) safeContainer.webhookUrl = opened.webhookUrl || '';
+    if (!opened.isTemporary) safeContainer.session = await issueSession(opened, isAdmin);
+    if (opened.closedAt) {
+      safeContainer.message = 'Last view. Download your files within 30 minutes.';
+      req.app.get('io')?.in('container-' + opened.id).socketsLeave('container-' + opened.id);
     }
-
-    // Increment view count
-    container.currentViews += 1;
-    container.lastAccessed = new Date();
-    await container.save();
-
-    // Check if view limit reached (maxViews > 0 means limited views)
-    if (container.maxViews > 0 && container.currentViews >= container.maxViews) {
-      // Delete container files from Cloudinary
-      for (const file of container.files) {
-        try {
-          if (file.publicId) {
-            const resourceType = file.resourceType || 'raw';
-            await cloudinary.uploader.destroy(file.publicId, { resource_type: resourceType });
-          } else if (file.path && !file.path.startsWith('http') && fs.existsSync(file.path)) {
-            fs.unlinkSync(file.path);
-          }
-        } catch (e) {
-          console.error('Error deleting file:', e);
-        }
-      }
-
-      // Return the container data before deleting
-      safeContainer.deleted = true;
-      safeContainer.message = 'This container has reached its view limit and will be deleted.';
-
-      // Delete container from database
-      await Container.findByIdAndDelete(req.params.id);
-
-      return res.json(safeContainer);
-    }
-
     res.json(safeContainer);
   } catch (error) {
     console.error('Verify error:', error);
@@ -278,32 +288,23 @@ router.post('/:id/verify', async (req, res) => {
   }
 });
 
-// Get container by ID (requires password in header for security)
+// Apply before multer, file streaming, chat and any writes.
+router.use('/:id', requireAccess);
+
 router.get('/:id', async (req, res) => {
   try {
     const container = await Container.findById(req.params.id);
 
-    if (container) {
-      container.lastAccessed = new Date();
-      container.save().catch(err => console.error('Error updating lastAccessed:', err));
-    }
+    if (container) await Container.updateOne({ _id: container._id }, { $set: { lastAccessed: new Date() } });
 
     if (!container) {
       return res.status(404).json({ error: 'Container not found' });
     }
 
     const safeContainer = container.toSafeObject();
-    const adminPassword = req.headers['x-admin-password'];
-
-    let isAdmin = false;
-    if (container.readOnly && adminPassword) {
-      isAdmin = await container.verifyAdminPassword(adminPassword);
-    } else if (!container.readOnly) {
-      isAdmin = true;
-    }
-
+    const isAdmin = !!req.containerAdmin;
     safeContainer.isAdmin = isAdmin;
-    if (isAdmin) {
+    if (isAdmin || !container.readOnly) {
       safeContainer.webhookUrl = container.webhookUrl || '';
     }
 
@@ -346,13 +347,17 @@ router.put('/:id/webhook', async (req, res) => {
 
     // Ensure authorized
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         return res.status(403).json({ error: 'Admin access required to modify webhook.' });
       }
     }
 
-    container.webhookUrl = webhookUrl || '';
+    const trimmed = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
+    if (trimmed && !isValidDiscordWebhook(trimmed)) {
+      return res.status(400).json({ error: 'Please provide a valid HTTPS Discord webhook URL.' });
+    }
+    container.webhookUrl = trimmed;
     await container.save();
 
     res.json({ success: true, webhookUrl: container.webhookUrl });
@@ -398,7 +403,7 @@ router.post('/:id/clipboards', async (req, res) => {
 
     // Check read-only access (Admin required)
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
       }
@@ -437,7 +442,7 @@ router.put('/:id/clipboards/:clipboardId', async (req, res) => {
 
     // Check read-only access (Admin required)
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
       }
@@ -483,7 +488,7 @@ router.delete('/:id/clipboards/:clipboardId', async (req, res) => {
 
     // Check read-only access (Admin required)
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
       }
@@ -512,17 +517,17 @@ router.post('/:id/files', upload.single('file'), async (req, res) => {
     if (!container) {
       // Delete uploaded file from Cloudinary if container not found
       if (req.file && req.file.filename) {
-        await cloudinary.uploader.destroy(req.file.filename);
+        await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'raw' });
       }
       return res.status(404).json({ error: 'Container not found' });
     }
 
     // Check read-only access (Admin required)
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         if (req.file && req.file.filename) {
-          await cloudinary.uploader.destroy(req.file.filename);
+          await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'raw' });
         }
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
       }
@@ -541,8 +546,7 @@ router.post('/:id/files', upload.single('file'), async (req, res) => {
       size: req.file.size,
       path: req.file.path, // Cloudinary URL
       publicId: req.file.filename, // Cloudinary public_id
-      resourceType: req.file.mimetype.startsWith('video/') ? 'video' :
-        req.file.mimetype.startsWith('image/') ? 'image' : 'raw',
+      resourceType: 'raw',
       relativePath: relativePath
     };
 
@@ -566,7 +570,7 @@ router.post('/:id/files', upload.single('file'), async (req, res) => {
   } catch (error) {
     console.error('File upload error:', error);
     if (req.file && req.file.filename) {
-      await cloudinary.uploader.destroy(req.file.filename).catch(() => { });
+      await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'raw' }).catch(() => { });
     }
     res.status(500).json({ error: 'Failed to upload file' });
   }
@@ -588,7 +592,7 @@ router.post('/:id/files/multiple', (req, res) => {
         // Delete uploaded files from Cloudinary if container not found
         if (req.files && req.files.length > 0) {
           for (const file of req.files) {
-            await cloudinary.uploader.destroy(file.filename).catch(() => { });
+            await cloudinary.uploader.destroy(file.filename, { resource_type: 'raw' }).catch(() => { });
           }
         }
         return res.status(404).json({ error: 'Container not found' });
@@ -596,11 +600,11 @@ router.post('/:id/files/multiple', (req, res) => {
 
       // Check read-only access (Admin required)
       if (container.readOnly) {
-        const isAdmin = await container.verifyAdminPassword(adminPassword);
+        const isAdmin = req.containerAdmin;
         if (!isAdmin) {
           if (req.files && req.files.length > 0) {
             for (const file of req.files) {
-              await cloudinary.uploader.destroy(file.filename).catch(() => { });
+              await cloudinary.uploader.destroy(file.filename, { resource_type: 'raw' }).catch(() => { });
             }
           }
           return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
@@ -631,8 +635,7 @@ router.post('/:id/files/multiple', (req, res) => {
           size: file.size,
           path: file.path, // Cloudinary URL
           publicId: file.filename, // Cloudinary public_id
-          resourceType: file.mimetype.startsWith('video/') ? 'video' :
-            file.mimetype.startsWith('image/') ? 'image' : 'raw',
+          resourceType: 'raw',
           relativePath: relativePaths[i] || ''
         };
         container.files.push(fileData);
@@ -660,7 +663,7 @@ router.post('/:id/files/multiple', (req, res) => {
       console.error('Multiple file upload error:', error);
       if (req.files && req.files.length > 0) {
         for (const file of req.files) {
-          await cloudinary.uploader.destroy(file.filename).catch(() => { });
+          await cloudinary.uploader.destroy(file.filename, { resource_type: 'raw' }).catch(() => { });
         }
       }
       res.status(500).json({ error: 'Failed to upload files' });
@@ -668,11 +671,22 @@ router.post('/:id/files/multiple', (req, res) => {
   });
 });
 
-// Store for tracking chunked uploads
+// Store for tracking chunked uploads (chunks stored locally on disk until merged)
 const chunkUploads = new Map();
+const chunkDir = path.join(__dirname, '..', 'uploads', '.chunks');
+if (!fs.existsSync(chunkDir)) fs.mkdirSync(chunkDir, { recursive: true });
+const uploadChunk = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, chunkDir),
+    filename: (_req, _file, cb) => cb(null, `${Date.now()}-${Math.round(Math.random() * 1E9)}.part`)
+  }),
+  limits: {
+    fileSize: 10 * 1024 * 1024 // 10MB per chunk
+  }
+});
 
 // Chunked file upload endpoint
-router.post('/:id/files/chunk', upload.single('chunk'), async (req, res) => {
+router.post('/:id/files/chunk', uploadChunk.single('chunk'), async (req, res) => {
   try {
     const { uploadId, chunkIndex, totalChunks, filename, fileType, fileSize, relativePath } = req.body;
     const adminPassword = req.headers['x-admin-password'] || req.body['x-admin-password'];
@@ -690,7 +704,7 @@ router.post('/:id/files/chunk', upload.single('chunk'), async (req, res) => {
     }
 
     if (containerCheck.readOnly) {
-      const isAdmin = await containerCheck.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         if (req.file) try { fs.unlinkSync(req.file.path); } catch (e) { }
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
@@ -830,16 +844,23 @@ router.get('/:id/files/:fileId/download', async (req, res) => {
 
     // For Cloudinary files, proxy the file to enforce correct filename and extension
     if (file.path.startsWith('http')) {
-      const fetchAndPipe = (url) => {
+      const safeAsciiName = String(file.originalName || 'file').replace(/[\r\n"\\]/g, '_').replace(/[^\x20-\x7E]/g, '_');
+      const encodedName = encodeURIComponent(String(file.originalName || 'file')).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+      const fetchAndPipe = (url, redirects = 0) => {
         const protocol = url.startsWith('https') ? require('https') : require('http');
         protocol.get(url, (response) => {
-          if (response.statusCode === 301 || response.statusCode === 302) {
-            // Follow redirect
-            fetchAndPipe(response.headers.location);
+          if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location) {
+            response.resume();
+            if (redirects >= 5) {
+              if (!res.headersSent) res.status(502).json({ error: 'Too many redirects while downloading file' });
+              return;
+            }
+            const nextUrl = new URL(response.headers.location, url).href;
+            fetchAndPipe(nextUrl, redirects + 1);
           } else {
             // Set headers to force download with ORIGINAL filename and format
             const disposition = req.query.download === '1' ? 'attachment' : 'inline';
-            res.setHeader('Content-Disposition', `${disposition}; filename="${file.originalName}"`);
+            res.setHeader('Content-Disposition', `${disposition}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`);
             res.setHeader('Content-Type', file.mimetype || 'application/octet-stream');
             response.pipe(res);
           }
@@ -902,18 +923,18 @@ router.get('/:id/files/download-all', async (req, res) => {
         // Fetch from Cloudinary URL
         try {
           const fileStream = await new Promise((resolve, reject) => {
-            const protocol = file.path.startsWith('https') ? https : http;
-            protocol.get(file.path, (response) => {
-              if (response.statusCode === 301 || response.statusCode === 302) {
-                // Follow redirect
-                const redirectProto = response.headers.location.startsWith('https') ? https : http;
-                redirectProto.get(response.headers.location, (redirectRes) => {
-                  resolve(redirectRes);
-                }).on('error', reject);
-              } else {
+            const getStream = (url, redirects = 0) => {
+              const protocol = url.startsWith('https') ? https : http;
+              protocol.get(url, (response) => {
+                if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location) {
+                  response.resume();
+                  if (redirects >= 5) return reject(new Error('Too many redirects'));
+                  return getStream(new URL(response.headers.location, url).href, redirects + 1);
+                }
                 resolve(response);
-              }
-            }).on('error', reject);
+              }).on('error', reject);
+            };
+            getStream(file.path);
           });
           archive.append(fileStream, { name: file.originalName });
         } catch (e) {
@@ -948,7 +969,7 @@ router.delete('/:id/files/:fileId', async (req, res) => {
 
     // Check read-only access (Admin required)
     if (container.readOnly) {
-      const isAdmin = await container.verifyAdminPassword(adminPassword);
+      const isAdmin = req.containerAdmin;
       if (!isAdmin) {
         return res.status(403).json({ error: 'Admin access required to modify a read-only container' });
       }
@@ -1025,8 +1046,9 @@ router.post('/:id/messages', async (req, res) => {
       return res.status(400).json({ error: 'Sender must be "owner" or "visitor"' });
     }
 
+    const effectiveSender = (container.readOnly && !req.containerAdmin) ? 'visitor' : sender;
     const newMessage = {
-      sender,
+      sender: effectiveSender,
       text: text || '',
       imageUrl: imageUrl || ''
     };
@@ -1064,8 +1086,8 @@ router.post('/:id/messages/image', upload.single('image'), async (req, res) => {
     const container = await Container.findById(req.params.id);
 
     if (!container) {
-      if (req.file) {
-        fs.unlinkSync(req.file.path);
+      if (req.file && req.file.filename) {
+        await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'raw' }).catch(() => { });
       }
       return res.status(404).json({ error: 'Container not found' });
     }
@@ -1075,13 +1097,13 @@ router.post('/:id/messages/image', upload.single('image'), async (req, res) => {
     }
 
     // Return the URL to access the image
-    const imageUrl = `/api/containers/${req.params.id}/uploads/${req.file.filename}`;
+    const imageUrl = req.file.path;
 
     res.status(201).json({ imageUrl });
   } catch (error) {
     console.error('Image upload error:', error);
-    if (req.file) {
-      fs.unlinkSync(req.file.path);
+    if (req.file && req.file.filename) {
+      await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'raw' }).catch(() => { });
     }
     res.status(500).json({ error: 'Failed to upload image' });
   }
@@ -1090,7 +1112,12 @@ router.post('/:id/messages/image', upload.single('image'), async (req, res) => {
 // Serve uploaded images/files
 router.get('/:id/uploads/:filename', async (req, res) => {
   try {
-    const filePath = path.join(__dirname, '..', 'uploads', req.params.filename);
+    const uploadsRoot = path.resolve(__dirname, '..', 'uploads');
+    const safeName = path.basename(req.params.filename);
+    const filePath = path.resolve(uploadsRoot, safeName);
+    if (!filePath.startsWith(uploadsRoot + path.sep) || safeName !== req.params.filename) {
+      return res.status(400).json({ error: 'Invalid filename' });
+    }
 
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ error: 'File not found' });
@@ -1113,7 +1140,7 @@ router.post('/:id/save', async (req, res) => {
       return res.status(404).json({ error: 'Container not found' });
     }
 
-    if (!password || password.length < 4) {
+    if (typeof password !== 'string' || password.length < 4) {
       return res.status(400).json({ error: 'Password must be at least 4 characters' });
     }
 
@@ -1122,12 +1149,12 @@ router.post('/:id/save', async (req, res) => {
       return res.status(400).json({ error: 'This container is already saved' });
     }
 
-    // Update password and mark as permanent
-    container.passwordHash = password; // Will be hashed by pre-save middleware
-    container.isTemporary = false;
-    await container.save();
-
-    res.json({ 
+    const hash = await bcrypt.hash(password, 10);
+    const saved = await Container.findOneAndUpdate({ _id: container._id, isTemporary: true },
+      { $set: { passwordHash: hash, isTemporary: false, lastAccessed: new Date() } }, { new: true });
+    if (!saved) return res.status(409).json({ error: 'This sandbox was already saved.' });
+    res.json({
+      session: await issueSession(saved),
       success: true, 
       message: 'Container saved successfully. Use this password to delete the container later.',
       isTemporary: false
@@ -1189,7 +1216,8 @@ router.delete('/:id', async (req, res) => {
       }
     }
 
-    // Delete the container from the database
+    // Delete the container and its sessions from the database
+    await Session.deleteMany({ container: req.params.id });
     await Container.findByIdAndDelete(req.params.id);
 
     res.json({ success: true, message: 'Container deleted successfully' });

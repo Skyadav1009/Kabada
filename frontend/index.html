@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#09090b" />
     <title>Kabada</title>
     <link rel="stylesheet" href="/styles.css" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -12,20 +13,22 @@
       body {
         font-family: 'Inter', sans-serif;
         background-color: #0a0a0a;
+        overscroll-behavior-y: none;
       }
-      /* Custom scrollbar for webkit */
+      /* Custom subtle scrollbar */
       ::-webkit-scrollbar {
-        width: 8px;
+        width: 6px;
+        height: 6px;
       }
       ::-webkit-scrollbar-track {
-        background: #1a1a1a; 
+        background: transparent;
       }
       ::-webkit-scrollbar-thumb {
-        background: #D4AF37; 
-        border-radius: 4px;
+        background: #3f3f46;
+        border-radius: 9999px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: #F4CF47; 
+        background: #f59e0b;
       }
     </style>
   <!-- Removed importmap from Google AI Studio (not needed for local Vite build) -->

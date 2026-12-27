@@ -34,9 +34,10 @@ function parseOpenCode(stdout) {
     const parts = [];
     for (const line of stdout.split('\n')) {
         if (!line.trim()) continue;
-        const event = JSON.parse(line);
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
         if (event.type === 'error') throw new AgentError(502, 'OpenCode failed. Check free model availability.');
-        if (event.type === 'text') parts.push(event.part.text);
+        if (event.type === 'text' && event.part?.text) parts.push(event.part.text);
     }
     return parts.join('\n');
 }

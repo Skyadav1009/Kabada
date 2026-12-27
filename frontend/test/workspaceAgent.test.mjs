@@ -88,3 +88,28 @@ test('compaction preserves recent user requests and bounds history', () => {
     assert.match(text, /latest task/);
     assert.ok(text.length < 1500);
 });
+
+test('explicit failing root command blocks completion until corrected', async () => {
+    const path = 'src/a.ts';
+    const { task, sent, checks } = fixture([
+        { actions: [{ op: 'read', path }, { op: 'replace', path, before: '1', after: 'bad' }, { op: 'run', path: '.', command: 'build' }] },
+        { text: 'Done too early' },
+        { actions: [{ op: 'replace', path, before: 'bad', after: '5' }] },
+        { text: 'Corrected' },
+    ]);
+    const result = await runTask(task);
+    assert.match(sent[2].message, /Verification failed/);
+    assert.match(result.reply, /Corrected/);
+    assert.deepEqual(checks, ['build', 'build']);
+});
+
+test('a repeated false completion stops with a failure report', async () => {
+    const path = 'src/a.ts';
+    const { task, checks } = fixture([
+        { actions: [{ op: 'read', path }, { op: 'replace', path, before: '1', after: 'bad' }] },
+    ]);
+    const result = await runTask(task);
+    assert.match(result.reply, /Verification failed/);
+    assert.doesNotMatch(result.reply, /Finished/);
+    assert.deepEqual(checks, ['build']);
+});

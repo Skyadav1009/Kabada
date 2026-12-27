@@ -4,6 +4,7 @@ export interface FileMeta {
   type: string;
   size: number;
   dataUrl?: string; // Storing small files as base64 for demo purposes
+  blobSha?: string;
   relativePath?: string; // Folder path for folder uploads
   createdAt: number;
 }
@@ -28,7 +29,6 @@ export interface Clipboard {
 export interface Container {
   id: string;
   name: string;
-  passwordHash: string; // In a real app, hash this. Here we simulate it.
   clipboards: Clipboard[];
   files: FileMeta[];
   messages: Message[];
@@ -38,6 +38,7 @@ export interface Container {
   readOnly?: boolean;
   isAdmin?: boolean;
   isTemporary?: boolean;
+  githubInfo?: GitHubImportResult['repoInfo'] | null;
   deleted?: boolean;
   message?: string;
   webhookUrl?: string;
@@ -54,6 +55,7 @@ export interface ContainerSummary {
   currentViews: number;
   readOnly?: boolean;
   isTemporary?: boolean;
+  githubInfo?: GitHubImportResult['repoInfo'] | null;
   createdAt: number;
 }
 
@@ -109,6 +111,13 @@ export interface GitHubCommitResult {
     sha: string;
     path: string;
   };
+}
+
+export interface GitHubBatchCommitResult {
+  success: boolean;
+  commitSha: string;
+  commitUrl: string;
+  files: { path: string; sha: string }[];
 }
 
 // ─── AI Agent Types ──────────────────────────────────────────────────
