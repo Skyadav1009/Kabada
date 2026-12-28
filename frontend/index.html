@@ -34,7 +34,76 @@
   <!-- Removed importmap from Google AI Studio (not needed for local Vite build) -->
 </head>
   <body>
+    <aside id="top-ad" aria-label="Advertisement" class="flex justify-center"></aside>
     <div id="root"></div>
+    <aside aria-label="Advertisements" class="mx-auto flex max-w-7xl justify-center gap-4 border-t border-zinc-800 py-6">
+      <div id="left-ad" class="empty:hidden"></div>
+      <div class="flex min-w-0 max-w-4xl flex-1 flex-col items-center gap-4">
+        <a href="https://araplhn.org/4/d328119a93f9f8e37b07a132f1fc4c6b" target="_blank"
+           rel="sponsored noopener noreferrer" class="text-sm text-zinc-400 underline hover:text-amber-400">
+          Sponsored offer ↗
+        </a>
+        <iframe id="native-ad" title="Sponsored content" width="100%" height="90"
+                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>
+        <div id="rectangle-ad" class="empty:hidden"></div>
+      </div>
+      <div id="right-ad" class="empty:hidden"></div>
+    </aside>
+    <script>
+      // Keep each provider script and its atOptions isolated from the app and other ads.
+      (() => {
+        const native = document.getElementById('native-ad');
+        const head = '<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{display:block;border:0}</style>';
+        window.addEventListener('message', event => {
+          if (event.source !== native.contentWindow) return;
+          const { type, height } = event.data ?? {};
+          if (type === 'native-ad-height' && Number.isFinite(height) && height > 0) {
+            native.height = String(Math.min(height, 1200));
+          }
+        });
+        native.srcdoc = `${head}
+          <div id="container-439b398639a71cb779ff375f096c3e84"></div>
+          <script>
+            new ResizeObserver(() => parent.postMessage({
+              type: 'native-ad-height', height: document.body.offsetHeight
+            }, '*')).observe(document.body);
+          <\/script>
+          <script async fetchpriority="high" data-cfasync="false" src="https://bauval.org/21/439b398639a71cb779ff375f096c3e84"><\/script>
+          <script data-cfasync="false" src="https://bauval.org/14/f22cbcc39b1baa712cb842457a04451b"><\/script>
+          <script data-cfasync="false" src="https://abscloud.org/1/c262d1583ec74a5c4fdc5059cc31bfd5"><\/script>`;
+
+        function banner(id, size) {
+          const slot = document.getElementById(id);
+          if (!size) {
+            slot.replaceChildren();
+            return;
+          }
+          const [width, height, key] = size;
+          if (slot.firstElementChild?.width === String(width)) return;
+          const frame = document.createElement('iframe');
+          frame.title = `Advertisement ${width} × ${height}`;
+          frame.width = width;
+          frame.height = height;
+          frame.sandbox.value = native.sandbox.value;
+          frame.loading = 'lazy';
+          const options = { key, format: 'iframe', height, width, params: {} };
+          frame.srcdoc = `${head}
+            <script>var atOptions = ${JSON.stringify(options)};<\/script>
+            <script data-cfasync="false" src="https://bauval.org/22/${key}"><\/script>`;
+          slot.replaceChildren(frame);
+        }
+
+        new ResizeObserver(() => {
+          const width = document.documentElement.clientWidth;
+          banner('top-ad', width >= 728 ? [728, 90, 'baf1bcef4e855d5246bc28aa6161c5ed']
+            : width >= 468 ? [468, 60, '5ebaebcc2a95fbc989554ca0e9635b09']
+            : width >= 320 && [320, 50, 'e546494f95a177bf550f1623c24cd251']);
+          banner('left-ad', width >= 1280 && [160, 600, 'a1da3f72a635bb4b9069750c0eea92f7']);
+          banner('right-ad', width >= 1280 && [160, 300, '53e07126e819909288a4512c42e19f67']);
+          banner('rectangle-ad', width >= 300 && [300, 250, 'c281ac536dfc84b4ce8b24fe006b1cb9']);
+        }).observe(document.documentElement);
+      })();
+    </script>
     <script type="module" src="/index.tsx"></script>
   </body>
 </html>
