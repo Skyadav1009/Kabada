@@ -15,24 +15,24 @@ export default React.memo(function ChangePreview({ file }: { file: AgentFileChan
 
     return (
         <details className="group text-xs min-w-0">
-            <summary className="flex items-center gap-2 cursor-pointer px-3 py-2.5 text-zinc-400 hover:text-zinc-200 select-none list-none [&::-webkit-details-marker]:hidden">
-                <ChevronRight size={13} className="shrink-0 transition-transform group-open:rotate-90 text-zinc-500" />
-                <span className="text-[11px] font-mono text-zinc-400 shrink-0">L{start + 1}</span>
+            <summary className="flex items-center gap-2 cursor-pointer px-3 py-2.5 text-slate-600 hover:text-slate-800 select-none list-none [&::-webkit-details-marker]:hidden">
+                <ChevronRight size={13} className="shrink-0 transition-transform group-open:rotate-90 text-slate-500" />
+                <span className="text-[11px] font-mono text-slate-600 shrink-0">L{start + 1}</span>
                 <span className="ml-auto flex items-center gap-1.5 text-[11px] font-mono shrink-0">
                     {added.length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">+{added.length}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700">+{added.length}</span>
                     )}
                     {removed.length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-300">-{removed.length}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-red-500/15 text-red-700">-{removed.length}</span>
                     )}
                 </span>
             </summary>
-            <div className="max-h-60 overflow-auto touch-scroll border-t border-zinc-800/80 text-[11px] leading-relaxed font-mono bg-zinc-950/80">
+            <div className="max-h-60 overflow-auto touch-scroll border-t border-slate-200/80 text-[11px] leading-relaxed font-mono bg-slate-50/80">
                 {!!removed.length && (
-                    <pre className="px-3 py-1.5 bg-red-500/10 text-red-200 whitespace-pre overflow-x-auto">{removed.map(s => '- ' + s).join('\n')}</pre>
+                    <pre className="px-3 py-1.5 bg-red-500/10 text-red-700 whitespace-pre overflow-x-auto">{removed.map(s => '- ' + s).join('\n')}</pre>
                 )}
                 {!!added.length && (
-                    <pre className="px-3 py-1.5 bg-emerald-500/10 text-emerald-200 whitespace-pre overflow-x-auto">{added.map(s => '+ ' + s).join('\n')}</pre>
+                    <pre className="px-3 py-1.5 bg-emerald-500/10 text-emerald-700 whitespace-pre overflow-x-auto">{added.map(s => '+ ' + s).join('\n')}</pre>
                 )}
             </div>
         </details>

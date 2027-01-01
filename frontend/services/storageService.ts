@@ -2,6 +2,53 @@ import { Container, ContainerSummary, FileMeta, Message, Clipboard, GitHubImport
 
 // Use environment variable for API base URL, fallback to production
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const loginKey = 'code-dock.session';
+export const hasLogin = () => !!sessionStorage.getItem(loginKey) && Number(sessionStorage.getItem('code-dock.expiry')) > Date.now();
+function forgetLogin() {
+  sessionStorage.removeItem(loginKey);
+  sessionStorage.removeItem('code-dock.account');
+  sessionStorage.removeItem('code-dock.expiry');
+  sessions.clear();
+}
+function accountHeaders(): Record<string, string> {
+  const token = sessionStorage.getItem(loginKey);
+  return token ? { 'X-Workspace-Session': token } : {};
+}
+
+export class LoginRequired extends Error {}
+export interface WorkspaceList {
+  username: string;
+  expiresAt: string;
+  items: { _id: string; name: string; isTemporary: boolean; githubInfo: { owner: string; repo: string; branch: string } }[];
+}
+export const listWorkspaces = () => apiRequest<WorkspaceList>('/account/workspaces');
+export async function signIn(signup: boolean, username: string, password: string) {
+  const result = await apiRequest<{ token: string; account: string; expiresAt: string }>(signup ? '/account/signup' : '/account/login', {
+    method: 'POST', body: JSON.stringify({ username, password }),
+  });
+  sessionStorage.setItem('code-dock.account', result.account);
+  sessionStorage.setItem('code-dock.expiry', String(Date.parse(result.expiresAt)));
+  sessionStorage.setItem(loginKey, result.token);
+}
+export async function signOut() {
+  const response = await fetch(API_BASE + '/account/logout', { method: 'POST', headers: accountHeaders() });
+  if (!response.ok) throw new Error('Sign out failed. Please retry.');
+  forgetLogin();
+}
+
+export function workspaceFile(url: string, options: RequestInit = {}) {
+  return fetch(url, { ...options, redirect: 'error', headers: accountHeaders() });
+}
+export async function downloadWorkspaceFile(id: string, fileId: string, name: string) {
+  const response = await workspaceFile(getFileDownloadUrl(id, fileId, true));
+  if (!response.ok) throw new Error('Download failed');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 // Short-lived, per-container credentials live only in this page. Download
 // tickets are read-only, so links never include a write-capable session.
 type Session = { access: string; download: string };
@@ -9,7 +56,7 @@ const sessions = new Map<string, Session>();
 export const containerAccess = (id: string) => sessions.get(id)?.access;
 const sessionHeaders = (id: string): Record<string, string> => {
   const token = containerAccess(id);
-  return token ? { 'X-Container-Access': token } : {};
+  return { ...accountHeaders(), ...(token ? { 'X-Container-Access': token } : {}) };
 };
 const ticket = (id: string) => {
   const key = sessions.get(id)?.download;
@@ -28,6 +75,7 @@ async function apiRequest<T>(
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...accountHeaders(),
         ...id && sessionHeaders(id),
         ...options.headers,
       },
@@ -35,6 +83,10 @@ async function apiRequest<T>(
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ error: 'Request failed' }));
+      if (error.code === 'LOGIN_REQUIRED') {
+        forgetLogin();
+        throw new LoginRequired(error.error);
+      }
       throw new Error(error.error || `Request failed with status ${response.status}`);
     }
 

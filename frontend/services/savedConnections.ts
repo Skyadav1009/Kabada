@@ -11,8 +11,10 @@ type Saved = {
 const storeName = 'providers';
 
 async function transaction<T>(mode: IDBTransactionMode, request: (store: IDBObjectStore) => IDBRequest<T>, database = 'kabada-agent'): Promise<T> {
+    const account = sessionStorage.getItem('code-dock.account');
+    if (!account) throw new Error('Sign in to use saved connections.');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open(database, 1);
+        const open = indexedDB.open(database + '-' + account, 1);
         open.onupgradeneeded = () => open.result.createObjectStore(storeName, { keyPath: 'id' })
             .createIndex('updated', 'updated');
         open.onerror = () => reject(open.error);

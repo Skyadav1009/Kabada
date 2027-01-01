@@ -182,13 +182,13 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
 
     if (error) {
         return (
-            <div className="flex flex-col items-center justify-center h-full text-zinc-400 p-8">
-                <FileText className="h-16 w-16 mb-4 text-zinc-600" />
+            <div className="flex flex-col items-center justify-center h-full text-slate-600 p-8">
+                <FileText className="h-16 w-16 mb-4 text-slate-500" />
                 <p className="text-lg font-medium mb-2">Cannot render PDF</p>
-                <p className="text-sm text-zinc-500 mb-4">{error}</p>
+                <p className="text-sm text-slate-500 mb-4">{error}</p>
                 <button
                     onClick={onDownload}
-                    className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 text-amber-400 rounded-lg hover:bg-amber-500/30 transition-colors border border-amber-500/30"
+                    className="flex items-center gap-2 px-4 py-2 bg-blue-600/20 text-blue-600 rounded-lg hover:bg-blue-600/30 transition-colors border border-blue-600/30"
                 >
                     <Download className="h-4 w-4" />
                     Download instead
@@ -200,38 +200,38 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
     return (
         <div
             ref={containerRef}
-            className={`flex flex-col bg-zinc-900 rounded-lg overflow-hidden select-none ${isFullscreen ? 'fixed inset-0 z-[60] rounded-none' : ''
+            className={`flex flex-col bg-white rounded-lg overflow-hidden select-none ${isFullscreen ? 'fixed inset-0 z-[60] rounded-none' : ''
                 }`}
         >
             {/* Top Bar */}
-            <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 bg-zinc-800 border-b border-zinc-700 flex-shrink-0">
+            <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 bg-slate-100 border-b border-slate-300 flex-shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <FileText className="h-4 w-4 text-red-400 flex-shrink-0" />
-                    <span className="text-sm text-zinc-300 font-medium truncate">{fileName}</span>
-                    <span className="text-xs text-zinc-500 hidden sm:inline">({fileSize})</span>
+                    <FileText className="h-4 w-4 text-red-700 flex-shrink-0" />
+                    <span className="text-sm text-slate-700 font-medium truncate">{fileName}</span>
+                    <span className="text-xs text-slate-500 hidden sm:inline">({fileSize})</span>
                 </div>
 
                 {/* Page counter */}
                 <div className="flex items-center gap-3 flex-shrink-0">
-                    <div className="flex items-center gap-1 bg-zinc-900 rounded-full px-3 py-1">
-                        <span className="text-sm font-mono text-amber-400 font-semibold">{currentPage}</span>
-                        <span className="text-sm text-zinc-500">/</span>
-                        <span className="text-sm font-mono text-zinc-400">{numPages || '...'}</span>
+                    <div className="flex items-center gap-1 bg-white rounded-full px-3 py-1">
+                        <span className="text-sm font-mono text-blue-600 font-semibold">{currentPage}</span>
+                        <span className="text-sm text-slate-500">/</span>
+                        <span className="text-sm font-mono text-slate-600">{numPages || '...'}</span>
                     </div>
 
                     {/* Zoom controls */}
                     <div className="hidden sm:flex items-center gap-1">
                         <button
                             onClick={zoomOut}
-                            className="p-1 text-zinc-400 hover:text-white transition-colors"
+                            className="p-1 text-slate-600 hover:text-slate-900 transition-colors"
                             title="Zoom out"
                         >
                             <ZoomOut className="h-4 w-4" />
                         </button>
-                        <span className="text-xs text-zinc-500 w-10 text-center">{Math.round(scale * 100)}%</span>
+                        <span className="text-xs text-slate-500 w-10 text-center">{Math.round(scale * 100)}%</span>
                         <button
                             onClick={zoomIn}
-                            className="p-1 text-zinc-400 hover:text-white transition-colors"
+                            className="p-1 text-slate-600 hover:text-slate-900 transition-colors"
                             title="Zoom in"
                         >
                             <ZoomIn className="h-4 w-4" />
@@ -241,7 +241,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                     {/* Fullscreen */}
                     <button
                         onClick={() => setIsFullscreen(!isFullscreen)}
-                        className="p-1 text-zinc-400 hover:text-white transition-colors hidden sm:block"
+                        className="p-1 text-slate-600 hover:text-slate-900 transition-colors hidden sm:block"
                         title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
                     >
                         {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -250,7 +250,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                     {/* Download */}
                     <button
                         onClick={onDownload}
-                        className="p-1 text-zinc-400 hover:text-amber-400 transition-colors"
+                        className="p-1 text-slate-600 hover:text-blue-600 transition-colors"
                         title="Download PDF"
                     >
                         <Download className="h-4 w-4" />
@@ -260,7 +260,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                     {isFullscreen && (
                         <button
                             onClick={() => setIsFullscreen(false)}
-                            className="p-1 text-zinc-400 hover:text-white transition-colors"
+                            className="p-1 text-slate-600 hover:text-slate-900 transition-colors"
                         >
                             <X className="h-4 w-4" />
                         </button>
@@ -269,9 +269,9 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
             </div>
 
             {/* Progress bar */}
-            <div className="h-0.5 bg-zinc-800 flex-shrink-0">
+            <div className="h-0.5 bg-slate-100 flex-shrink-0">
                 <div
-                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-500 transition-all duration-300"
+                    className="h-full bg-blue-600 transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
                 />
             </div>
@@ -279,7 +279,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
             {/* PDF Page Area */}
             <div
                 ref={pageContainerRef}
-                className={`flex-1 relative bg-zinc-800/50 flex items-center justify-center overflow-hidden ${isFullscreen ? 'min-h-0' : 'h-[70vh]'
+                className={`flex-1 relative bg-slate-100/50 flex items-center justify-center overflow-hidden ${isFullscreen ? 'min-h-0' : 'h-[70vh]'
                     }`}
                 onTouchStart={onTouchStart}
                 onTouchMove={onTouchMove}
@@ -288,11 +288,11 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                 {/* Loading state */}
                 {loading && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center z-10">
-                        <svg className="animate-spin h-10 w-10 text-amber-500 mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <svg className="animate-spin h-10 w-10 text-blue-600 mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
-                        <p className="text-zinc-400 text-sm">Loading PDF...</p>
+                        <p className="text-slate-600 text-sm">Loading PDF...</p>
                     </div>
                 )}
 
@@ -316,7 +316,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                             width={fittedPageWidth * scale}
                             renderTextLayer={true}
                             renderAnnotationLayer={true}
-                            className="shadow-2xl shadow-black/50 rounded"
+                            className="shadow-2xl shadow-slate-200/60 rounded"
                             loading={null}
                             onRenderSuccess={onPageRenderSuccess}
                         />
@@ -355,7 +355,7 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
 
             {/* Bottom page dots (for small page counts) / slider (for large) */}
             {numPages > 1 && (
-                <div className="flex items-center justify-center gap-2 px-4 py-2.5 bg-zinc-800 border-t border-zinc-700 flex-shrink-0">
+                <div className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-100 border-t border-slate-300 flex-shrink-0">
                     {numPages <= 12 ? (
                         // Dot indicators for small docs
                         <div className="flex items-center gap-1.5">
@@ -370,8 +370,8 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                                         }, 150);
                                     }}
                                     className={`rounded-full transition-all duration-200 ${i + 1 === currentPage
-                                        ? 'w-6 h-2 bg-amber-500'
-                                        : 'w-2 h-2 bg-zinc-600 hover:bg-zinc-500'
+                                        ? 'w-6 h-2 bg-blue-600'
+                                        : 'w-2 h-2 bg-slate-300 hover:bg-slate-300'
                                         }`}
                                 />
                             ))}
@@ -379,19 +379,19 @@ const PDFSlideshow: React.FC<PDFSlideshowProps> = ({
                     ) : (
                         // Slider for large docs
                         <div className="flex items-center gap-3 w-full max-w-md">
-                            <span className="text-xs text-zinc-500 font-mono w-6 text-right">1</span>
+                            <span className="text-xs text-slate-500 font-mono w-6 text-right">1</span>
                             <input
                                 type="range"
                                 min={1}
                                 max={numPages}
                                 value={currentPage}
                                 onChange={(e) => setCurrentPage(parseInt(e.target.value))}
-                                className="flex-1 h-1 bg-zinc-700 rounded-full appearance-none cursor-pointer
+                                className="flex-1 h-1 bg-slate-200 rounded-full appearance-none cursor-pointer
                                     [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4
-                                    [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-amber-500
+                                    [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-blue-600
                                     [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-lg"
                             />
-                            <span className="text-xs text-zinc-500 font-mono w-6">{numPages}</span>
+                            <span className="text-xs text-slate-500 font-mono w-6">{numPages}</span>
                         </div>
                     )}
                 </div>

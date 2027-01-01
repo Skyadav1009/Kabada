@@ -30,58 +30,58 @@ const ShareModal: React.FC<ShareModalProps> = ({ containerId, containerName, onC
     return (
         <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
             <div
-                className="bg-zinc-900 rounded-xl border border-zinc-700 shadow-2xl max-w-md w-full p-6"
+                className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-md w-full p-6"
                 onClick={(e) => e.stopPropagation()}
                 style={{ animation: 'fadeInScale 0.2s ease-out' }}
             >
                 {/* Header */}
                 <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center gap-2">
-                        <div className="p-2 bg-amber-500/20 rounded-lg">
-                            <Link2 className="h-5 w-5 text-amber-400" />
+                        <div className="p-2 bg-blue-600/20 rounded-lg">
+                            <Link2 className="h-5 w-5 text-blue-600" />
                         </div>
                         <div>
-                            <h3 className="text-lg font-bold text-white">Share Container</h3>
-                            <p className="text-xs text-zinc-400">{containerName}</p>
+                            <h3 className="text-lg font-bold text-slate-900">Share Container</h3>
+                            <p className="text-xs text-slate-600">{containerName}</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="text-zinc-400 hover:text-white transition-colors p-1">
+                    <button onClick={onClose} className="text-slate-600 hover:text-slate-900 transition-colors p-1">
                         <X className="h-5 w-5" />
                     </button>
                 </div>
 
                 {/* Share URL */}
                 <div className="mb-6">
-                    <label className="block text-sm font-medium text-zinc-300 mb-2">Share Link</label>
+                    <label className="block text-sm font-medium text-slate-700 mb-2">Share Link</label>
                     <div className="flex gap-2">
                         <input
                             type="text"
                             readOnly
                             value={shareUrl}
-                            className="flex-1 min-w-0 px-3 py-2.5 border border-zinc-700 rounded-lg bg-zinc-800 text-white text-sm font-mono truncate focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            className="flex-1 min-w-0 px-3 py-2.5 border border-slate-300 rounded-lg bg-slate-100 text-slate-900 text-sm font-mono truncate focus:outline-none focus:ring-2 focus:ring-blue-600"
                             onClick={(e) => (e.target as HTMLInputElement).select()}
                         />
                         <button
                             onClick={handleCopy}
                             className={`flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${copied
-                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50'
-                                    : 'bg-gradient-to-r from-amber-400 to-yellow-500 text-zinc-900 hover:from-amber-500 hover:to-yellow-600'
+                                    ? 'bg-emerald-500/20 text-emerald-700 border border-emerald-500/50'
+                                    : 'bg-blue-600 text-white hover:bg-blue-700'
                                 }`}
                         >
                             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                             {copied ? 'Copied!' : 'Copy'}
                         </button>
                     </div>
-                    <p className="text-xs text-zinc-500 mt-2">
+                    <p className="text-xs text-slate-500 mt-2">
                         Anyone with this link will need the password to access the container.
                     </p>
                 </div>
 
                 {/* QR Code */}
-                <div className="border-t border-zinc-700 pt-5">
+                <div className="border-t border-slate-300 pt-5">
                     <div className="flex items-center gap-2 mb-4">
-                        <QrCode className="h-4 w-4 text-zinc-400" />
-                        <span className="text-sm font-medium text-zinc-300">QR Code</span>
+                        <QrCode className="h-4 w-4 text-slate-600" />
+                        <span className="text-sm font-medium text-slate-700">QR Code</span>
                     </div>
                     <div className="flex justify-center p-4 bg-white rounded-lg">
                         <QRCodeSVG
@@ -93,7 +93,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ containerId, containerName, onC
                             includeMargin={false}
                         />
                     </div>
-                    <p className="text-xs text-zinc-500 mt-3 text-center">
+                    <p className="text-xs text-slate-500 mt-3 text-center">
                         Scan this QR code to open the container on another device
                     </p>
                 </div>

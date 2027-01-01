@@ -1,0 +1,99 @@
+.dock {
+  color:#102143;
+  background:linear-gradient(165deg,#f9fcff,#eef5ff 34%,#f8fafc 68%);
+  min-height:100vh;
+}
+.dock-wrap { width:min(1140px, 89%); margin:auto }
+.dock header { background:#ffffffcf; border-bottom:1px solid #dfe9f6 }
+.dock nav,.dock-logo,.dock-btn,.dock-actions,.dock-note,.dock-card b,.dock footer {
+  display:flex; align-items:center; gap:9px;
+}
+.dock nav { height:76px; gap:36px; font-size:14px; font-weight:600 }
+.dock-logo { margin-right:auto; letter-spacing:-1px; font-size:23px; font-weight:800 }
+.dock-logo img { width:37px }
+.dock-link { color:#455876 }
+.dock-link:hover,.dock footer button:hover { color:#235be4 }
+.dock-btn {
+  padding:0 21px; min-height:49px; justify-content:center; background:white; font-weight:600;
+  color:#17294c; font-size:15px; border:1px solid #d2dfee; border-radius:12px;
+  box-shadow:0 3px 5px #17367308; transition:background .18s,transform .18s;
+}
+.dock-btn:hover { background:#f4f9ff; transform:translateY(-2px) }
+.dock-btn.find { min-height:40px; font-size:14px; padding:0 16px; border-radius:10px }
+.dock-btn.primary { color:white; background:#255fec; border-color:#255fec; box-shadow:0 5px 14px #255fec30 }
+.dock-btn.primary:hover { background:#164bc9 }
+.dock-btn:disabled { opacity:.6; cursor:default; transform:none }
+.dock-hero { display:grid; grid-template-columns:51% 49%; align-items:center; padding:46px 0 54px }
+.dock-note { font-size:13px; font-weight:600; color:#2457bb; background:#e6efff; border:1px solid #d4e6ff; border-radius:30px; width:fit-content; padding:6px 12px; gap:6px }
+.dock h1 { font-size:clamp(58px,6vw,86px); font-weight:800; letter-spacing:-.066em; line-height:1.03; margin:20px 0 }
+.dock h1 span { color:#2563eb }
+.dock-hero p { max-width:490px; color:#50617e; font-size:18px; line-height:1.65; letter-spacing:-.015em }
+.dock-actions { margin-top:28px; gap:13px; flex-wrap:wrap }
+.dock-art { width:100%; height:auto }
+.dock h2 { font-weight:700; font-size:29px; letter-spacing:-.045em; margin-bottom:21px }
+#features,#containers { scroll-margin-top:26px }
+.dock-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:18px }
+.dock-card {
+  --accent:#245bdb; --tint:#e5efff;
+  display:flex; flex-direction:column; align-items:flex-start; position:relative; padding:24px;
+  background:white; text-align:left; color:#51617b; border:1px solid #dce6f4; border-radius:19px;
+  font-size:14px; line-height:1.65; box-shadow:0 6px 18px #28498206; transition:transform .2s,box-shadow .2s;
+}
+.dock-card:nth-child(2) { --accent:#087b70; --tint:#d9f8f1 }
+.dock-card:nth-child(3) { --accent:#7141cf; --tint:#efe8ff }
+.dock-card:nth-child(4) { --accent:#b54817; --tint:#ffecdf }
+.dock-card:hover { transform:translateY(-4px); box-shadow:0 14px 28px #28498210 }
+.dock-icon { background:var(--tint); color:var(--accent); padding:12px; border-radius:14px }
+.dock-arrow { position:absolute; right:22px; top:25px; color:#879bb7 }
+.dock-card strong { color:#122343; font-size:18px; margin:17px 0 6px; letter-spacing:-.03em }
+.dock-card b { color:var(--accent); margin-top:auto; padding-top:18px; font-size:13px; font-weight:600 }
+#containers { margin:62px 0; border-top:1px solid #dce6f4; padding-top:44px }
+#containers h2 { margin-bottom:6px }
+#containers>p,.dock-panel p { font-size:15px; color:#50617e; margin-bottom:20px; line-height:1.65 }
+.dock footer { border-top:1px solid #dce6f4; justify-content:space-between; padding:24px 0; font-size:14px; font-weight:600; color:#50617e }
+.dock dialog { margin:auto; width:min(92%,480px); border-radius:20px; box-shadow:0 20px 100px #13265030; color:#102143 }
+.dock dialog::backdrop { background:#142d5559; backdrop-filter:blur(5px) }
+.dock-panel { padding:30px }
+.dock-close { position:absolute; right:15px; top:15px; padding:6px }
+.dock-panel h2 { font-size:24px; margin-right:20px }
+.dock-panel hr { margin:22px 0 }
+.dock-panel h3,.dock-panel label { font-weight:600; margin-bottom:10px }
+.dock-panel input { border:1px solid #cbd5e1; border-radius:9px; padding:12px; width:100%; margin:8px 0 20px }
+.dock-panel .dock-btn { width:100% }
+.dock-btn.account { min-height:40px; padding:0 16px; font-size:14px }
+@media(max-width:1000px) {
+  .dock-grid { grid-template-columns:repeat(2,1fr) }
+  .dock-actions .dock-btn { font-size:13px; padding:0 12px; gap:6px }
+  .dock-hero p { font-size:16px }
+}
+@media(max-width:800px) {
+  .dock-hero { grid-template-columns:1fr; text-align:center; padding:42px 0 20px }
+  .dock-hero p,.dock-art,.dock-note { margin-inline:auto }
+  .dock-actions { justify-content:center }
+  .dock-art { max-width:380px; margin-top:12px }
+  .dock nav { gap:16px }
+}
+@media(max-width:640px) {
+  .dock nav { height:auto; padding:14px 0; flex-wrap:wrap; gap:14px 22px }
+  .dock-logo { font-size:20px }
+  .dock-logo img { width:31px }
+  .dock-btn.find { order:1; padding:0 10px; font-size:13px; min-height:36px }
+  .dock-link { order:2; font-size:13px }
+  .dock nav { display:grid; grid-template-columns:1fr auto auto; gap:14px 12px }
+  .dock-logo { grid-column:1/3 }
+  .dock-btn.find { grid-column:3; grid-row:1 }
+  .dock-link { order:1; text-align:left }
+  .dock-btn.account { order:2; grid-column:3; min-height:36px; padding:0 8px; font-size:13px }
+  .dock-grid { grid-template-columns:1fr }
+  .dock h1 { font-size:clamp(43px,13vw,60px) }
+  .dock h2 { font-size:24px }
+  .dock-hero { padding-top:32px }
+  .dock-actions { gap:9px; margin-top:22px }
+  .dock-actions .dock-btn { flex:auto; padding:0 8px }
+  .dock-panel { padding:24px }
+  .dock-art { max-width:300px }
+  #containers { margin:38px 0 }
+}
+@media(prefers-reduced-motion:reduce) {
+  .dock button { transition:none; transform:none }
+}

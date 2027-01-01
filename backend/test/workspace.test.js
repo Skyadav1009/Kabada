@@ -7,7 +7,10 @@ const workspace = require('../routes/sandbox');
 const agent = require('../routes/agent');
 
 async function api(t) {
-    const server = express().use(express.json()).use('/sandbox', workspace).use('/agent', agent).listen(0, '127.0.0.1');
+    const server = express().use(express.json()).use('/sandbox', (req, res, next) => {
+        req.login = { account: req.get('test-account') || 'alice' };
+        next();
+    }, workspace).use('/agent', agent).listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(() => server.close());
     const send = global.fetch;
@@ -44,6 +47,9 @@ test('same repo sessions have separate capabilities, isolated writes, check outp
     const start = () => post('/sandbox/start',{ repoInfo, preview: false }).then(r => r.json());
     const a = await start(), b = await start();
     assert.notEqual(a.key, b.key);
+    for (const route of ['/sandbox/work', '/sandbox/stop']) {
+        assert.equal((await post(route, { key: a.key }, { 'test-account': 'bob' })).status, 404);
+    }
     assert.equal((await post('/sandbox/stop',{ sandboxId:a.id })).status,404);
     const files = [{ path:'frontend/src/App.tsx', content:'updated' }];
     const work = opts => post('/sandbox/work',{ key:a.key, files, ...opts });

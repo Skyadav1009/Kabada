@@ -11,7 +11,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
 import { html } from '@codemirror/lang-html';
@@ -69,8 +69,8 @@ function getLanguageExtension(filename: string) {
 const codeDockTheme = EditorView.theme({
     '&': {
         height: '100%',
-        backgroundColor: '#09090b',
-        color: '#e4e4e7',
+        backgroundColor: '#ffffff',
+        color: '#18243b',
         fontSize: '14px',
         fontFamily: '"Cascadia Code", "Fira Code", "JetBrains Mono", Menlo, Monaco, monospace',
     },
@@ -89,51 +89,51 @@ const codeDockTheme = EditorView.theme({
         lineHeight: '1.6',
     },
     '.cm-gutters': {
-        backgroundColor: '#09090b',
+        backgroundColor: '#ffffff',
         color: '#52525b',
-        borderRight: '1px solid rgba(39, 39, 42, 0.7)',
+        borderRight: '1px solid rgba(212, 224, 249, 0.7)',
         minWidth: '40px',
     },
     '.cm-activeLine': {
-        backgroundColor: 'rgba(39, 39, 42, 0.35)',
+        backgroundColor: 'rgba(212, 224, 249, 0.35)',
     },
     '.cm-activeLineGutter': {
-        backgroundColor: 'rgba(39, 39, 42, 0.45)',
-        color: '#f59e0b',
+        backgroundColor: 'rgba(212, 224, 249, 0.45)',
+        color: '#2563eb',
     },
     '.cm-cursor, .cm-dropCursor': {
-        borderLeftColor: '#f59e0b',
+        borderLeftColor: '#2563eb',
         borderLeftWidth: '2px',
     },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-        backgroundColor: 'rgba(245, 158, 11, 0.25) !important',
+        backgroundColor: 'rgba(59, 130, 246, 0.25) !important',
     },
     '.cm-matchingBracket': {
-        backgroundColor: 'rgba(245, 158, 11, 0.2)',
-        outline: '1px solid rgba(245, 158, 11, 0.5)',
+        backgroundColor: 'rgba(59, 130, 246, 0.2)',
+        outline: '1px solid rgba(59, 130, 246, 0.5)',
     },
     '.cm-foldGutter': {
         color: '#52525b',
     },
     '.cm-content': {
         padding: '8px 0 48px 0',
-        caretColor: '#f59e0b',
+        caretColor: '#2563eb',
     },
     '.cm-line': {
         padding: '0 12px 0 8px',
     },
     '.cm-panels': {
-        backgroundColor: '#18181b',
-        color: '#e4e4e7',
-        borderColor: '#27272a',
+        backgroundColor: '#f8fafc',
+        color: '#18243b',
+        borderColor: '#cbd5e1',
     },
     '.cm-searchMatch': {
-        backgroundColor: 'rgba(245, 158, 11, 0.3)',
+        backgroundColor: 'rgba(59, 130, 246, 0.3)',
     },
     '.cm-searchMatch.cm-searchMatch-selected': {
-        backgroundColor: 'rgba(245, 158, 11, 0.55)',
+        backgroundColor: 'rgba(59, 130, 246, 0.55)',
     },
-}, { dark: true });
+}, { dark: false });
 
 export default function CodeEditor({ value, filename, readOnly, wordWrap, onChange, onSave }: CodeEditorProps) {
     const hostRef = useRef<HTMLDivElement | null>(null);
@@ -174,7 +174,7 @@ export default function CodeEditor({ value, filename, readOnly, wordWrap, onChan
                 highlightSelectionMatches(),
                 saveBinding,
                 keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, indentWithTab]),
-                oneDark,
+                syntaxHighlighting(defaultHighlightStyle),
                 codeDockTheme,
                 EditorState.tabSize.of(2),
                 readOnlyComp.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
@@ -230,5 +230,5 @@ export default function CodeEditor({ value, filename, readOnly, wordWrap, onChan
         });
     }, [filename]);
 
-    return <div ref={hostRef} className="h-full w-full overflow-hidden bg-zinc-950" />;
+    return <div ref={hostRef} className="h-full w-full overflow-hidden bg-slate-50" />;
 }

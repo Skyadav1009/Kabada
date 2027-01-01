@@ -11,6 +11,17 @@ const Session = mongoose.model('ContainerSession', new mongoose.Schema({
   expiresAt: { type: Date, expires: 0 }
 }));
 
+// Both temporary and password-saved imports are private, including legacy imports.
+const publicOnly = {
+  isTemporary: { $ne: true }, workspaceOwner: null,
+  'githubInfo.owner': { $in: [null, ''] }, 'githubInfo.repo': { $in: [null, ''] }
+};
+function isWorkspace(item) {
+  return !!(item.workspaceOwner || item.isTemporary || item.githubInfo?.owner || item.githubInfo?.repo);
+}
+function owns(item, login) {
+  return !!item.workspaceOwner && !!login && String(item.workspaceOwner) === String(login.account);
+}
 const finalLifetime = 30 * 60 * 1000;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const available = { $expr: { $or: [
@@ -30,10 +41,10 @@ async function issueSession(container, admin = false) {
   return { access, download, expiresAt };
 }
 
-async function authorize(id, token, download = false) {
+async function authorize(id, token, download = false, login) {
   if (!mongoose.isObjectIdOrHexString(id)) return null;
-  const metadata = await Container.findById(id).select('isTemporary currentViews maxViews readOnly').lean();
-  if (!metadata) return null;
+  const metadata = await Container.findById(id).select('workspaceOwner githubInfo isTemporary currentViews maxViews readOnly').lean();
+  if (!metadata || (isWorkspace(metadata) && !owns(metadata, login))) return null;
   if (metadata.isTemporary) return { temporary: true, admin: false };
   if (typeof token !== 'string' || token.length !== 43) return null;
   const finalView = metadata.maxViews > 0 && metadata.currentViews >= metadata.maxViews;
@@ -47,7 +58,7 @@ async function requireAccess(req, res, next) {
   try {
     const isDownload = ['GET', 'HEAD'].includes(req.method) && /^\/(?:files\/(?:[^/]+\/download|download-all)|uploads\/[^/]+)\/?$/.test(req.path);
     const token = isDownload ? req.query.ticket : req.get('X-Container-Access');
-    const session = await authorize(req.params.id, token, isDownload);
+    const session = await authorize(req.params.id, token, isDownload, req.login);
     if (!session) return res.status(401).json({ error: 'Session expired or container unavailable. Unlock it again.' });
     const write = !['GET', 'HEAD'].includes(req.method);
     if (session.temporary && write && req.path !== '/save') {
@@ -63,4 +74,4 @@ async function requireAccess(req, res, next) {
   }
 }
 
-module.exports = { issueSession, authorize, requireAccess, available, finalLifetime, Session };
+module.exports = { publicOnly, isWorkspace, owns, issueSession, authorize, requireAccess, available, finalLifetime, Session };

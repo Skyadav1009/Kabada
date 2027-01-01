@@ -69,22 +69,22 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     return (
         <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
             <div
-                className="bg-zinc-900 rounded-xl border border-zinc-700 shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto"
+                className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto"
                 onClick={(e) => e.stopPropagation()}
                 style={{ animation: 'fadeInScale 0.2s ease-out' }}
             >
                 {/* Header */}
                 <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center gap-2">
-                        <div className="p-2 bg-amber-500/20 rounded-lg">
-                            <Settings className="h-5 w-5 text-amber-400" />
+                        <div className="p-2 bg-blue-600/20 rounded-lg">
+                            <Settings className="h-5 w-5 text-blue-600" />
                         </div>
                         <div>
-                            <h3 className="text-lg font-bold text-white">Container Settings</h3>
-                            <p className="text-xs text-zinc-400">{containerName}</p>
+                            <h3 className="text-lg font-bold text-slate-900">Container Settings</h3>
+                            <p className="text-xs text-slate-600">{containerName}</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="text-zinc-400 hover:text-white transition-colors p-1">
+                    <button onClick={onClose} className="text-slate-600 hover:text-slate-900 transition-colors p-1">
                         <X className="h-5 w-5" />
                     </button>
                 </div>
@@ -92,7 +92,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 <form onSubmit={handleSave}>
                     {/* Webhook URL */}
                     <div className="mb-6">
-                        <label className="flex items-center gap-2 text-sm font-medium text-zinc-300 mb-2">
+                        <label className="flex items-center gap-2 text-sm font-medium text-slate-700 mb-2">
                             <Bell className="h-4 w-4" /> Discord Webhook URL
                         </label>
                         <input
@@ -100,9 +100,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                             value={webhookUrl}
                             onChange={(e) => setWebhookUrl(e.target.value)}
                             placeholder="https://discord.com/api/webhooks/..."
-                            className="w-full px-3 py-2.5 border border-zinc-700 rounded-lg bg-zinc-800 text-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-slate-100 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
-                        <p className="text-xs text-zinc-500 mt-2">
+                        <p className="text-xs text-slate-500 mt-2">
                             Get pinged in your Discord server whenever someone uploads a new file to this container. Leave empty to disable.
                         </p>
                     </div>
@@ -111,14 +111,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="px-4 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                            className="px-4 py-2 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-colors"
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
                             disabled={isSaving}
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-gradient-to-r from-amber-400 to-yellow-500 text-zinc-900 hover:from-amber-500 hover:to-yellow-600 disabled:opacity-50 transition-all"
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-all"
                         >
                             <Save className="h-4 w-4" />
                             {isSaving ? 'Saving...' : 'Save Settings'}
@@ -127,18 +127,18 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 </form>
 
                 {/* Danger Zone */}
-                <div className="mt-8 pt-6 border-t border-zinc-700">
+                <div className="mt-8 pt-6 border-t border-slate-300">
                     <div className="flex items-center gap-2 mb-4">
-                        <AlertTriangle className="h-4 w-4 text-red-400" />
-                        <h4 className="text-sm font-semibold text-red-400">Danger Zone</h4>
+                        <AlertTriangle className="h-4 w-4 text-red-700" />
+                        <h4 className="text-sm font-semibold text-red-700">Danger Zone</h4>
                     </div>
                     
                     {!showDeleteConfirm ? (
                         <div className="p-4 rounded-lg border border-red-500/30 bg-red-500/10">
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <p className="text-sm font-medium text-white">Delete this container</p>
-                                    <p className="text-xs text-zinc-400 mt-1">
+                                    <p className="text-sm font-medium text-slate-900">Delete this container</p>
+                                    <p className="text-xs text-slate-600 mt-1">
                                         Permanently delete this container and all its files.
                                     </p>
                                 </div>
@@ -154,12 +154,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                     ) : (
                         <div className="p-4 rounded-lg border border-red-500/50 bg-red-500/10">
                             <div className="flex items-center gap-2 mb-3">
-                                <Trash2 className="h-4 w-4 text-red-400" />
-                                <p className="text-sm font-medium text-red-400">
+                                <Trash2 className="h-4 w-4 text-red-700" />
+                                <p className="text-sm font-medium text-red-700">
                                     Confirm deletion of "{containerName}"
                                 </p>
                             </div>
-                            <p className="text-xs text-zinc-400 mb-3">
+                            <p className="text-xs text-slate-600 mb-3">
                                 {hasAdminPassword 
                                     ? 'Enter the admin password to delete this container.' 
                                     : 'Enter the container password to confirm deletion.'}
@@ -169,7 +169,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                 value={deletePassword}
                                 onChange={(e) => setDeletePassword(e.target.value)}
                                 placeholder={hasAdminPassword ? "Admin password" : "Container password"}
-                                className="w-full px-3 py-2 border border-red-500/30 rounded-lg bg-zinc-800 text-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500 mb-3"
+                                className="w-full px-3 py-2 border border-red-500/30 rounded-lg bg-slate-100 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 mb-3"
                                 autoFocus
                             />
                             <div className="flex justify-end gap-2">
@@ -179,7 +179,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                         setShowDeleteConfirm(false);
                                         setDeletePassword('');
                                     }}
-                                    className="px-3 py-1.5 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                                    className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-colors"
                                 >
                                     Cancel
                                 </button>

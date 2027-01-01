@@ -72,6 +72,7 @@ const containerSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  workspaceOwner: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', index: true },
   githubInfo: {
     owner: { type: String, default: '' },
     repo: { type: String, default: '' },

@@ -61,6 +61,9 @@ export interface ContainerSummary {
 
 export enum ViewState {
   HOME = 'HOME',
+  LOGIN = 'LOGIN',
+  SIGNUP = 'SIGNUP',
+  WORKSPACES = 'WORKSPACES',
   CREATE = 'CREATE',
   UNLOCK = 'UNLOCK',
   CONTAINER = 'CONTAINER',

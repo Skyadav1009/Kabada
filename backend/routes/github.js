@@ -192,7 +192,7 @@ setInterval(() => {
             rateLimitMap.delete(ip);
         }
     }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 /**
  * Upload a buffer to Cloudinary and return { publicId, url, resourceType }.
@@ -386,6 +386,7 @@ router.post('/import', async (req, res) => {
         // Check if container name already exists, append random suffix if needed
         let finalName = containerName;
         const existing = await Container.findOne({
+            workspaceOwner: req.login.account,
             name: { $regex: new RegExp(`^${containerName}$`, 'i') },
         });
         if (existing) {
@@ -393,6 +394,7 @@ router.post('/import', async (req, res) => {
         }
 
         const container = new Container({
+            workspaceOwner: req.login.account,
             name: finalName,
             passwordHash: autoPassword,
             readOnly: false,

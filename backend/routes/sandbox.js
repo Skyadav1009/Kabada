@@ -166,7 +166,7 @@ router.post('/start', async (req, res) => {
     let s;
     try {
         const box = await Sandbox.create({ timeoutMs: ttl, secure: true });
-        s = { key: randomBytes(32).toString('base64url'), box, port: 0, overlay: new Map(), installed: new Map() };
+        s = { account: String(req.login.account), key: randomBytes(32).toString('base64url'), box, port: 0, overlay: new Map(), installed: new Map() };
         if (res.destroyed) return await dispose(s);
         res.once('close', () => { if (!res.writableEnded) dispose(s); });
         await box.commands.run('git clone --depth 1 --branch ' + quote(branch) +
@@ -188,7 +188,7 @@ router.post('/work', async (req, res) => {
     const { key, command, directory: requestedDir = '', files, preview: show } = req.body;
     const directory = requestedDir === '.' ? '' : requestedDir;
     const s = sessions.get(key);
-    if (!s) return res.status(404).json({ error: 'Cloud session expired. Start a new sandbox.' });
+    if (!s || s.account !== String(req.login.account)) return res.status(404).json({ error: 'Cloud session expired. Start a new sandbox.' });
     if (s.busy) return res.status(409).json({ error: 'Cloud workspace is busy.' });
     if ((command !== undefined && !checks.has(command)) || (directory !== '' && !validPath(directory))) {
         return res.status(400).json({ error: 'Unsupported check or directory.' });
@@ -213,7 +213,7 @@ router.post('/work', async (req, res) => {
 
 router.post('/stop', async (req, res) => {
     const s = sessions.get(req.body.key);
-    if (!s) return res.status(404).json({ error: 'Cloud session expired.' });
+    if (!s || s.account !== String(req.login.account)) return res.status(404).json({ error: 'Cloud session expired.' });
     await dispose(s);
     res.json({ success: true });
 });

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { issueSession, requireAccess, available, Session } = require('../lib/containerAccess');
+const { publicOnly, isWorkspace, owns, issueSession, requireAccess, available, Session } = require('../lib/containerAccess');
 const bcrypt = require('bcryptjs');
 const escapeQuery = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 router.use((_req, res, next) => {
@@ -138,6 +138,7 @@ router.post('/', async (req, res) => {
 
     // Check if container name already exists (case-insensitive)
     const existing = await Container.findOne({
+      ...publicOnly,
       name: { $regex: new RegExp('^' + escapeQuery(name.trim()) + '$', 'i') }
     });
 
@@ -171,7 +172,7 @@ router.post('/', async (req, res) => {
 // Get all recent containers (for homepage listing)
 router.get('/recent', async (req, res) => {
   try {
-    const containers = await Container.find(available)
+    const containers = await Container.find({ ...available, ...publicOnly })
       .sort({ createdAt: -1 })
       .limit(50);
 
@@ -192,7 +193,7 @@ router.get('/search', async (req, res) => {
     }
 
     const containers = await Container.find({
-      ...available,
+      ...available, ...publicOnly,
       name: { $regex: escapeQuery(q.trim()), $options: 'i' }
     })
       .sort({ createdAt: -1 })
@@ -205,10 +206,23 @@ router.get('/search', async (req, res) => {
   }
 });
 
-// Get basic container info (for checking if password is required)
-router.get('/:id/info', async (req, res) => {
+// Metadata and verification run before the normal container-session middleware.
+async function visibleContainer(req, res, next) {
   try {
-    const container = await Container.findById(req.params.id);
+    const item = await Container.findById(req.params.id);
+    if (item && isWorkspace(item)) {
+      if (!req.login) return res.status(401).json({ code: 'LOGIN_REQUIRED', error: 'Sign in to open a workspace.' });
+      if (!owns(item, req.login)) return res.status(404).json({ error: 'Workspace unavailable for this account.' });
+    }
+    req.visibleContainer = item;
+    next();
+  } catch (error) { next(error); }
+}
+
+// Get basic container info (for checking if password is required)
+router.get('/:id/info', visibleContainer, async (req, res) => {
+  try {
+    const container = req.visibleContainer;
 
     if (!container) {
       return res.status(404).json({ error: 'Container not found' });
@@ -228,10 +242,10 @@ router.get('/:id/info', async (req, res) => {
 });
 
 // Verify password for a container
-router.post('/:id/verify', async (req, res) => {
+router.post('/:id/verify', visibleContainer, async (req, res) => {
   try {
     const { password } = req.body;
-    const container = await Container.findById(req.params.id);
+    const container = req.visibleContainer;
 
     if (!container) {
       return res.status(404).json({ error: 'Container not found' });
@@ -820,7 +834,7 @@ setInterval(() => {
       chunkUploads.delete(key);
     }
   }
-}, 10 * 60 * 1000); // Run every 10 minutes
+}, 10 * 60 * 1000).unref(); // Run every 10 minutes
 
 // Download file from container
 router.get('/:id/files/:fileId/download', async (req, res) => {

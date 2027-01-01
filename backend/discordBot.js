@@ -1,3 +1,4 @@
+const { publicOnly } = require('./lib/containerAccess');
 const { Client, GatewayIntentBits, Partials, EmbedBuilder, REST, Routes, SlashCommandBuilder } = require('discord.js');
 const https = require('https');
 const http = require('http');
@@ -281,7 +282,7 @@ const initDiscordBot = () => {
             return;
           }
 
-          const container = await Container.findById(containerId);
+          const container = await Container.findOne({ _id: containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -337,7 +338,7 @@ const initDiscordBot = () => {
             return;
           }
 
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Linked container no longer exists!', ephemeral: true });
             delete channelLinks[channelId];
@@ -384,7 +385,7 @@ const initDiscordBot = () => {
           const content = interaction.options.getString('content');
           const clipboardName = interaction.options.getString('clipboard');
 
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -431,7 +432,7 @@ const initDiscordBot = () => {
           }
 
           const clipboardName = interaction.options.getString('clipboard');
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -466,7 +467,7 @@ const initDiscordBot = () => {
             return;
           }
 
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -497,7 +498,7 @@ const initDiscordBot = () => {
           }
 
           const name = interaction.options.getString('name');
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -530,7 +531,7 @@ const initDiscordBot = () => {
           }
 
           const clipboardName = interaction.options.getString('clipboard');
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -567,7 +568,7 @@ const initDiscordBot = () => {
             return;
           }
 
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -604,7 +605,7 @@ const initDiscordBot = () => {
           }
 
           const message = interaction.options.getString('message');
-          const container = await Container.findById(link.containerId);
+          const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
           if (!container) {
             await interaction.reply({ content: '❌ Container not found!', ephemeral: true });
             return;
@@ -639,7 +640,7 @@ const initDiscordBot = () => {
     if (!link) return;
 
     try {
-      const container = await Container.findById(link.containerId);
+      const container = await Container.findOne({ _id: link.containerId, ...publicOnly });
       if (!container) {
         await message.reply('❌ Linked container no longer exists!');
         delete channelLinks[message.channelId];

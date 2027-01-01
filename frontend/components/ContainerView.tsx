@@ -382,51 +382,51 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
     // Videos
     if (type.startsWith('video/') || ['.mp4', '.avi', '.mov', '.mkv', '.webm'].some(ext => name.endsWith(ext))) {
-      return <FileVideo className="h-8 w-8 text-purple-400" />;
+      return <FileVideo className="h-8 w-8 text-purple-700" />;
     }
 
     // Audio
     if (type.startsWith('audio/') || ['.mp3', '.wav', '.flac', '.aac', '.ogg'].some(ext => name.endsWith(ext))) {
-      return <FileAudio className="h-8 w-8 text-pink-400" />;
+      return <FileAudio className="h-8 w-8 text-pink-700" />;
     }
 
     // PDF
     if (type === 'application/pdf' || name.endsWith('.pdf')) {
-      return <FileType className="h-8 w-8 text-red-400" />;
+      return <FileType className="h-8 w-8 text-red-700" />;
     }
 
     // Word documents
     if (type.includes('word') || ['.doc', '.docx', '.odt'].some(ext => name.endsWith(ext))) {
-      return <FileText className="h-8 w-8 text-blue-400" />;
+      return <FileText className="h-8 w-8 text-blue-700" />;
     }
 
     // Excel/Spreadsheets
     if (type.includes('sheet') || type.includes('excel') || ['.xls', '.xlsx', '.csv'].some(ext => name.endsWith(ext))) {
-      return <FileSpreadsheet className="h-8 w-8 text-green-400" />;
+      return <FileSpreadsheet className="h-8 w-8 text-green-700" />;
     }
 
     // PowerPoint
     if (type.includes('presentation') || ['.ppt', '.pptx'].some(ext => name.endsWith(ext))) {
-      return <Presentation className="h-8 w-8 text-orange-400" />;
+      return <Presentation className="h-8 w-8 text-orange-700" />;
     }
 
     // Archives
     if (['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2'].some(ext => name.endsWith(ext))) {
-      return <FileArchive className="h-8 w-8 text-yellow-400" />;
+      return <FileArchive className="h-8 w-8 text-blue-600" />;
     }
 
     // Code files
     if (['.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.cpp', '.c', '.html', '.css', '.json', '.xml', '.yml', '.yaml', '.md'].some(ext => name.endsWith(ext))) {
-      return <FileCode className="h-8 w-8 text-cyan-400" />;
+      return <FileCode className="h-8 w-8 text-cyan-700" />;
     }
 
     // APK/Apps
     if (['.apk', '.exe', '.dmg', '.msi', '.deb', '.rpm'].some(ext => name.endsWith(ext))) {
-      return <Play className="h-8 w-8 text-green-500" />;
+      return <Play className="h-8 w-8 text-green-700" />;
     }
 
     // Default
-    return <File className="h-8 w-8 text-zinc-400" />;
+    return <File className="h-8 w-8 text-slate-600" />;
   };
 
   // Check if file can be previewed
@@ -627,14 +627,14 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
   return (
     <div className="max-w-5xl mx-auto px-2 sm:px-4 py-4 sm:py-8">
-      <div className="bg-zinc-900 rounded-lg shadow-xl shadow-black/30 border border-zinc-800 overflow-hidden min-h-[500px] sm:min-h-[600px] flex flex-col">
+      <div className="bg-white rounded-lg shadow-xl shadow-slate-200/60 border border-slate-200 overflow-hidden min-h-[500px] sm:min-h-[600px] flex flex-col">
         {/* Header */}
-        <div className="bg-gradient-to-r from-amber-500 to-yellow-500 px-3 sm:px-6 py-3 sm:py-4 flex justify-between items-center">
+        <div className="bg-blue-600 px-3 sm:px-6 py-3 sm:py-4 flex justify-between items-center">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg sm:text-2xl font-bold text-zinc-900 flex items-center truncate">
+            <h2 className="text-lg sm:text-2xl font-bold text-white flex items-center truncate">
               <span className="mr-2">📦</span> <span className="truncate">{container.name}</span>
             </h2>
-            <p className="text-amber-900/70 text-xs sm:text-sm mt-1 truncate">
+            <p className="text-blue-50 text-xs sm:text-sm mt-1 truncate">
               ID: {container.id.slice(0, 8)}...
             </p>
           </div>
@@ -642,7 +642,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
             {hasWriteAccess && (
               <button
                 onClick={() => setShowSettingsModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-md text-xs sm:text-sm font-medium bg-zinc-900/20 text-zinc-900 hover:bg-zinc-900/30 border border-zinc-900/20 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-md text-xs sm:text-sm font-medium bg-white/20 text-white hover:bg-slate-200/30 border border-slate-200/20 transition-colors"
                 title="Container Settings"
               >
                 <Settings className="h-4 w-4" />
@@ -651,7 +651,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
             )}
             <button
               onClick={() => setShowShareModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-md text-xs sm:text-sm font-medium bg-zinc-900/20 text-zinc-900 hover:bg-zinc-900/30 border border-zinc-900/20 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-md text-xs sm:text-sm font-medium bg-white/20 text-white hover:bg-slate-200/30 border border-slate-200/20 transition-colors"
             >
               <Share2 className="h-4 w-4" />
               <span className="hidden sm:inline">Share</span>
@@ -663,13 +663,13 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-zinc-700">
+        <div className="border-b border-slate-300">
           <nav className="-mb-px flex">
             <button
               onClick={() => setActiveTab('files')}
               className={`w-1/3 py-2 sm:py-4 px-1 text-center border-b-2 font-medium text-xs sm:text-sm ${activeTab === 'files'
-                ? 'border-amber-500 text-amber-400'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-slate-600 hover:text-slate-800 hover:border-slate-300'
                 }`}
             >
               Files ({container.files.length})
@@ -677,8 +677,8 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
             <button
               onClick={() => setActiveTab('text')}
               className={`w-1/3 py-2 sm:py-4 px-1 text-center border-b-2 font-medium text-xs sm:text-sm ${activeTab === 'text'
-                ? 'border-amber-500 text-amber-400'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-slate-600 hover:text-slate-800 hover:border-slate-300'
                 }`}
             >
               Text
@@ -686,19 +686,19 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
             <button
               onClick={() => setActiveTab('chat')}
               className={`w-1/3 py-2 sm:py-4 px-1 text-center border-b-2 font-medium text-xs sm:text-sm flex items-center justify-center gap-1 ${activeTab === 'chat'
-                ? 'border-amber-500 text-amber-400'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-slate-600 hover:text-slate-800 hover:border-slate-300'
                 }`}
             >
               <MessageCircle className="h-3 w-3 sm:h-4 sm:w-4" />
-              <span className="hidden xs:inline">Chat</span> ({messages.length})
+              <span className="inline">Chat</span> ({messages.length})
             </button>
           </nav>
         </div>
 
         {/* Content */}
         <div
-          className={`flex-1 p-3 sm:p-6 bg-zinc-950 transition-colors ${isDragging ? 'bg-amber-500/10' : ''}`}
+          className={`flex-1 p-3 sm:p-6 bg-slate-50 transition-colors ${isDragging ? 'bg-blue-600/10' : ''}`}
           onDragEnter={hasWriteAccess ? handleDragEnter : undefined}
           onDragLeave={hasWriteAccess ? handleDragLeave : undefined}
           onDragOver={hasWriteAccess ? handleDragOver : undefined}
@@ -706,11 +706,11 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
         >
           {/* Drag overlay */}
           {isDragging && (
-            <div className="fixed inset-0 z-50 bg-zinc-950/90 flex items-center justify-center pointer-events-none">
-              <div className="text-center p-8 border-4 border-dashed border-amber-500 rounded-2xl bg-zinc-900/50">
-                <CloudUpload className="mx-auto h-16 w-16 text-amber-500 mb-4" />
-                <p className="text-xl font-medium text-white">Drop files or folders here to upload</p>
-                <p className="text-sm text-zinc-400 mt-2">Release to upload your files and folders</p>
+            <div className="fixed inset-0 z-50 bg-slate-50/90 flex items-center justify-center pointer-events-none">
+              <div className="text-center p-8 border-4 border-dashed border-blue-600 rounded-2xl bg-white/50">
+                <CloudUpload className="mx-auto h-16 w-16 text-blue-600 mb-4" />
+                <p className="text-xl font-medium text-slate-900">Drop files or folders here to upload</p>
+                <p className="text-sm text-slate-600 mt-2">Release to upload your files and folders</p>
               </div>
             </div>
           )}
@@ -719,17 +719,17 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
             <div className="space-y-4 sm:space-y-6">
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                 <div>
-                  <h3 className="text-base sm:text-lg font-medium text-white">Stored Files</h3>
+                  <h3 className="text-base sm:text-lg font-medium text-slate-900">Stored Files</h3>
                   {uploadProgress && (
                     <div className="mt-2">
-                      <p className="text-xs text-amber-400 mb-1">{uploadProgress}</p>
-                      <div className="w-48 bg-zinc-700 rounded-full h-2">
+                      <p className="text-xs text-blue-600 mb-1">{uploadProgress}</p>
+                      <div className="w-48 bg-slate-200 rounded-full h-2">
                         <div
-                          className="bg-gradient-to-r from-amber-400 to-yellow-500 h-2 rounded-full transition-all duration-300"
+                          className="bg-blue-600 h-2 rounded-full transition-all duration-300"
                           style={{ width: `${uploadPercent}%` }}
                         />
                       </div>
-                      <p className="text-xs text-zinc-500 mt-1">{uploadPercent}% complete</p>
+                      <p className="text-xs text-slate-500 mt-1">{uploadPercent}% complete</p>
                     </div>
                   )}
                 </div>
@@ -737,7 +737,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                   {container.files.length > 1 && (
                     <button
                       onClick={handleDownloadAll}
-                      className="inline-flex items-center px-3 sm:px-4 py-2 border border-zinc-700 text-sm font-medium rounded-md text-zinc-200 bg-zinc-800 hover:bg-zinc-700 transition-colors"
+                      className="inline-flex items-center px-3 sm:px-4 py-2 border border-slate-300 text-sm font-medium rounded-md text-slate-800 bg-slate-100 hover:bg-slate-300 transition-colors"
                     >
                       <FolderDown className="h-4 w-4 mr-2" />
                       <span className="hidden sm:inline">Download All</span>
@@ -757,7 +757,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         />
                         <label
                           htmlFor="folder-upload"
-                          className={`cursor-pointer inline-flex items-center px-3 sm:px-4 py-2 border border-zinc-700 text-sm font-medium rounded-md text-zinc-200 bg-zinc-800 hover:bg-zinc-700 transition-colors w-full sm:w-auto justify-center ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`cursor-pointer inline-flex items-center px-3 sm:px-4 py-2 border border-slate-300 text-sm font-medium rounded-md text-slate-800 bg-slate-100 hover:bg-slate-300 transition-colors w-full sm:w-auto justify-center ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           <FolderUp className="h-4 w-4 mr-2" />
                           <span className="hidden sm:inline">{isUploading ? 'Uploading...' : 'Upload Folder'}</span>
@@ -775,7 +775,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         />
                         <label
                           htmlFor="file-upload"
-                          className={`cursor-pointer inline-flex items-center px-3 sm:px-4 py-2 border border-transparent text-sm font-medium rounded-md text-zinc-900 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-500 hover:to-yellow-600 shadow-sm w-full sm:w-auto justify-center ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`cursor-pointer inline-flex items-center px-3 sm:px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 shadow-sm w-full sm:w-auto justify-center ${isUploading ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           <Upload className="h-4 w-4 mr-2" />
                           {isUploading ? 'Uploading...' : 'Upload Files'}
@@ -791,23 +791,23 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                 hasWriteAccess ? (
                   <div
                     className={`text-center py-8 sm:py-12 border-2 border-dashed rounded-lg cursor-pointer transition-colors ${isDragging
-                      ? 'border-amber-500 bg-amber-500/10'
-                      : 'border-zinc-700 hover:border-zinc-600 hover:bg-zinc-900/50'
+                      ? 'border-blue-600 bg-blue-600/10'
+                      : 'border-slate-300 hover:border-slate-300 hover:bg-slate-200/50'
                       }`}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <CloudUpload className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-zinc-600" />
-                    <p className="mt-2 text-xs sm:text-sm text-zinc-500">
+                    <CloudUpload className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-slate-500" />
+                    <p className="mt-2 text-xs sm:text-sm text-slate-500">
                       Drag & drop files or folders here, or click to browse
                     </p>
-                    <p className="mt-1 text-xs text-zinc-600">
+                    <p className="mt-1 text-xs text-slate-500">
                       Max 500MB per file • Any file type • Folder upload supported
                     </p>
                   </div>
                 ) : (
-                  <div className="text-center py-8 sm:py-12 border-2 border-dashed border-zinc-800 rounded-lg">
-                    <File className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-zinc-700" />
-                    <p className="mt-2 text-sm text-zinc-500">
+                  <div className="text-center py-8 sm:py-12 border-2 border-dashed border-slate-200 rounded-lg">
+                    <File className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-slate-500" />
+                    <p className="mt-2 text-sm text-slate-500">
                       This container is empty.
                     </p>
                   </div>
@@ -815,10 +815,10 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               ) : (
                 <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
                   {container.files.map((file) => (
-                    <li key={file.id} className="col-span-1 bg-zinc-800 rounded-lg shadow border border-zinc-700 hover:border-amber-500/50 transition-colors overflow-hidden group">
+                    <li key={file.id} className="col-span-1 bg-slate-100 rounded-lg shadow border border-slate-300 hover:border-blue-600/50 transition-colors overflow-hidden group">
                       {/* Thumbnail/Icon Area */}
                       <div
-                        className="relative aspect-square bg-zinc-900 flex items-center justify-center cursor-pointer"
+                        className="relative aspect-square bg-white flex items-center justify-center cursor-pointer"
                         onClick={() => canPreview(file) && setPreviewFile(file)}
                       >
                         {isImageFile(file) ? (
@@ -830,7 +830,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         ) : (
                           <div className="flex flex-col items-center justify-center p-4">
                             {getFileIcon(file)}
-                            <span className="mt-2 text-xs text-zinc-500 uppercase font-medium">
+                            <span className="mt-2 text-xs text-slate-500 uppercase font-medium">
                               {file.name.split('.').pop()}
                             </span>
                           </div>
@@ -845,18 +845,18 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                       {/* File info */}
                       <div className="p-3">
                         {file.relativePath && (
-                          <p className="text-amber-500/70 text-[10px] truncate mb-0.5" title={file.relativePath}>
+                          <p className="text-blue-600/70 text-[10px] truncate mb-0.5" title={file.relativePath}>
                             📁 {file.relativePath.split('/').slice(0, -1).join('/') || file.relativePath}
                           </p>
                         )}
-                        <h3 className="text-white text-xs font-medium truncate" title={file.relativePath || file.name}>{file.name}</h3>
-                        <p className="text-zinc-500 text-xs mt-1">{formatFileSize(file.size)}</p>
+                        <h3 className="text-slate-900 text-xs font-medium truncate" title={file.relativePath || file.name}>{file.name}</h3>
+                        <p className="text-slate-500 text-xs mt-1">{formatFileSize(file.size)}</p>
                       </div>
                       {/* Actions */}
-                      <div className="flex border-t border-zinc-700">
+                      <div className="flex border-t border-slate-300">
                         <button
                           onClick={() => handleDownload(file)}
-                          className={`${hasWriteAccess ? 'flex-1' : 'w-full'} py-2 text-xs text-zinc-400 hover:text-amber-400 hover:bg-zinc-700/50 transition-colors flex items-center justify-center gap-1`}
+                          className={`${hasWriteAccess ? 'flex-1' : 'w-full'} py-2 text-xs text-slate-600 hover:text-blue-600 hover:bg-slate-300/50 transition-colors flex items-center justify-center gap-1`}
                         >
                           <Download className="w-3 h-3" />
                           Download
@@ -864,7 +864,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         {hasWriteAccess && (
                           <button
                             onClick={() => handleRemoveFile(file.id)}
-                            className="flex-1 py-2 text-xs text-zinc-400 hover:text-red-400 hover:bg-zinc-700/50 transition-colors flex items-center justify-center gap-1 border-l border-zinc-700"
+                            className="flex-1 py-2 text-xs text-slate-600 hover:text-red-700 hover:bg-slate-300/50 transition-colors flex items-center justify-center gap-1 border-l border-slate-300"
                           >
                             <Trash2 className="w-3 h-3" />
                             Delete
@@ -877,7 +877,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               )}
 
               {/* Drag and drop hint */}
-              <div className="mt-4 text-center text-xs text-zinc-600">
+              <div className="mt-4 text-center text-xs text-slate-500">
                 💡 Tip: Drag & drop files or folders anywhere to upload
               </div>
             </div>
@@ -886,16 +886,16 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
           {activeTab === 'text' && (
             <div className="h-full flex flex-col sm:flex-row gap-4">
               {/* Sidebar for Clipboards */}
-              <div className="w-full sm:w-1/3 md:w-1/4 bg-zinc-900 border border-zinc-700 rounded-lg flex flex-col overflow-hidden shadow-inner h-[250px] sm:h-auto">
-                <div className="p-3 border-b border-zinc-700 bg-zinc-800/50">
+              <div className="w-full sm:w-1/3 md:w-1/4 bg-white border border-slate-300 rounded-lg flex flex-col overflow-hidden shadow-inner h-[250px] sm:h-auto">
+                <div className="p-3 border-b border-slate-300 bg-slate-100/50">
                   <div className="relative mb-3">
-                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-500" />
+                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" />
                     <input
                       type="text"
                       placeholder="Search clipboards..."
                       value={clipboardSearchQuery}
                       onChange={(e) => setClipboardSearchQuery(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-zinc-950 border border-zinc-700 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-md text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-600"
                     />
                   </div>
                   {hasWriteAccess && (
@@ -905,12 +905,12 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         placeholder="New clipboard name"
                         value={newClipboardName}
                         onChange={(e) => setNewClipboardName(e.target.value)}
-                        className="flex-1 min-w-0 px-3 py-1.5 bg-zinc-950 border border-zinc-700 rounded-md text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        className="flex-1 min-w-0 px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-md text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-600"
                       />
                       <button
                         type="submit"
                         disabled={isCreatingClipboard || !newClipboardName.trim()}
-                        className="p-1.5 bg-gradient-to-r from-amber-400 to-yellow-500 text-zinc-900 rounded-md hover:from-amber-500 hover:to-yellow-600 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
+                        className="p-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
                         title="Create Clipboard"
                       >
                         <Plus className="h-5 w-5" />
@@ -921,7 +921,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
                 <div className="flex-1 overflow-y-auto p-2 space-y-1">
                   {filteredClipboards.length === 0 ? (
-                    <div className="text-center p-4 text-zinc-500 text-sm">
+                    <div className="text-center p-4 text-slate-500 text-sm">
                       {clipboardSearchQuery ? 'No clipboards found.' : 'No clipboards yet.'}
                     </div>
                   ) : (
@@ -930,12 +930,12 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         key={clipboard.id}
                         onClick={() => handleSelectClipboard(clipboard.id)}
                         className={`group flex items-center justify-between p-2 rounded-md cursor-pointer transition-colors ${selectedClipboardId === clipboard.id
-                          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                          : 'text-zinc-300 hover:bg-zinc-800 border border-transparent'
+                          ? 'bg-blue-600/10 text-blue-600 border border-blue-600/20'
+                          : 'text-slate-700 hover:bg-slate-200 border border-transparent'
                           }`}
                       >
                         <div className="flex items-center gap-2 overflow-hidden">
-                          <FileText className={`h-4 w-4 flex-shrink-0 ${selectedClipboardId === clipboard.id ? 'text-amber-500' : 'text-zinc-500'}`} />
+                          <FileText className={`h-4 w-4 flex-shrink-0 ${selectedClipboardId === clipboard.id ? 'text-blue-600' : 'text-slate-500'}`} />
                           <span className="truncate text-sm font-medium">{clipboard.name}</span>
                         </div>
                         {hasWriteAccess && (
@@ -946,7 +946,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                                   e.stopPropagation();
                                   handleTogglePinClipboard(clipboard.id);
                                 }}
-                                className={`p-1 rounded transition-colors ${clipboard.pinned ? 'text-amber-500 hover:text-amber-400 bg-amber-500/10' : 'text-zinc-500 hover:text-amber-400 hover:bg-zinc-700/80'}`}
+                                className={`p-1 rounded transition-colors ${clipboard.pinned ? 'text-blue-600 hover:text-blue-600 bg-blue-600/10' : 'text-slate-500 hover:text-blue-600 hover:bg-slate-300/80'}`}
                                 title={clipboard.pinned ? "Unpin clipboard" : "Pin clipboard"}
                               >
                                 <Pin className={`h-4 w-4 ${clipboard.pinned ? 'fill-current' : ''}`} />
@@ -957,7 +957,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                                 e.stopPropagation();
                                 handleDeleteClipboard(clipboard.id);
                               }}
-                              className="p-1 rounded text-zinc-500 hover:text-red-400 hover:bg-zinc-700/80 transition-colors"
+                              className="p-1 rounded text-slate-500 hover:text-red-700 hover:bg-slate-300/80 transition-colors"
                               title="Delete clipboard"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -974,36 +974,36 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               <div className="flex-1 flex flex-col space-y-3 sm:space-y-4">
                 {selectedClipboardId ? (
                   <>
-                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 sm:gap-0 bg-zinc-900/50 p-3 rounded-lg border border-zinc-800/50">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 sm:gap-0 bg-white/50 p-3 rounded-lg border border-slate-200/50">
                       <div className="flex items-center space-x-2">
-                        <h3 className="text-base sm:text-lg font-medium text-white flex items-center gap-2">
-                          <span className="text-amber-500">📝</span>
+                        <h3 className="text-base sm:text-lg font-medium text-slate-900 flex items-center gap-2">
+                          <span className="text-blue-600">📝</span>
                           {selectedClipboardInfo?.name || 'Clipboard'}
                         </h3>
                         {saveStatus === 'saving' && (
-                          <span className="text-xs text-amber-400 font-medium flex items-center bg-amber-400/10 px-2.5 py-1 rounded-full border border-amber-400/20">
+                          <span className="text-xs text-blue-600 font-medium flex items-center bg-blue-600/10 px-2.5 py-1 rounded-full border border-blue-600/20">
                             <RefreshCw className="h-3 w-3 mr-1 animate-spin" /> Saving...
                           </span>
                         )}
                         {saveStatus === 'saved' && (
-                          <span className="text-xs text-emerald-400 font-medium flex items-center bg-emerald-400/10 px-2.5 py-1 rounded-full border border-emerald-400/20">
+                          <span className="text-xs text-emerald-700 font-medium flex items-center bg-emerald-400/10 px-2.5 py-1 rounded-full border border-emerald-400/20">
                             <Check className="h-3 w-3 mr-1" /> Saved
                           </span>
                         )}
                         {saveStatus === 'error' && (
-                          <span className="text-xs text-red-400 font-medium flex items-center bg-red-400/10 px-2.5 py-1 rounded-full border border-red-400/20">
+                          <span className="text-xs text-red-700 font-medium flex items-center bg-red-400/10 px-2.5 py-1 rounded-full border border-red-400/20">
                             Error saving
                           </span>
                         )}
                       </div>
                       <div className="flex space-x-2">
-                        <Button variant="ghost" onClick={handleCopyText} title="Copy to local clipboard" className="flex-1 sm:flex-none justify-center h-9 sm:h-10 border border-zinc-700 bg-zinc-800 hover:bg-zinc-700">
+                        <Button variant="ghost" onClick={handleCopyText} title="Copy to local clipboard" className="flex-1 sm:flex-none justify-center h-9 sm:h-10 border border-slate-300 bg-slate-100 hover:bg-slate-300">
                           {textCopied ? (
-                            <Check className="h-4 w-4 mr-1 sm:mr-2 text-emerald-400" />
+                            <Check className="h-4 w-4 mr-1 sm:mr-2 text-emerald-700" />
                           ) : (
-                            <Copy className="h-4 w-4 mr-1 sm:mr-2 text-zinc-300" />
+                            <Copy className="h-4 w-4 mr-1 sm:mr-2 text-slate-700" />
                           )}
-                          <span className={textCopied ? 'text-emerald-400' : 'text-zinc-300'}>{textCopied ? 'Copied!' : 'Copy'}</span>
+                          <span className={textCopied ? 'text-emerald-700' : 'text-slate-700'}>{textCopied ? 'Copied!' : 'Copy'}</span>
                         </Button>
                       </div>
                     </div>
@@ -1013,21 +1013,21 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                         value={text}
                         onChange={(e) => setText(e.target.value)}
                         readOnly={!hasWriteAccess}
-                        className={`w-full h-full p-4 border border-zinc-700 rounded-lg text-zinc-100 placeholder-zinc-500 focus:ring-1 focus:ring-amber-500 focus:border-amber-500 resize-none font-mono text-sm shadow-inner ${!hasWriteAccess ? 'bg-zinc-900 cursor-default' : 'bg-zinc-900/80'}`}
+                        className={`w-full h-full p-4 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-500 focus:ring-1 focus:ring-blue-600 focus:border-blue-600 resize-none font-mono text-sm shadow-inner ${!hasWriteAccess ? 'bg-white cursor-default' : 'bg-white/80'}`}
                         placeholder={hasWriteAccess ? "Type or paste text here to share..." : "This clipboard is empty."}
                         style={{ minHeight: '300px' }}
                       />
-                      <div className="absolute bottom-3 right-3 flex justify-between text-xs text-zinc-400 bg-zinc-950/80 px-2 py-1 rounded backdrop-blur border border-zinc-800 shadow-sm pointer-events-none">
+                      <div className="absolute bottom-3 right-3 flex justify-between text-xs text-slate-600 bg-slate-50/80 px-2 py-1 rounded backdrop-blur border border-slate-200 shadow-sm pointer-events-none">
                         <span className="mr-3">{text.length} chars</span>
                         <span>{text.trim() ? text.trim().split(/\s+/).length : 0} words</span>
                       </div>
                     </div>
                   </>
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed border-zinc-700 rounded-lg bg-zinc-900/30">
-                    <FileText className="h-16 w-16 text-zinc-600 mb-4" />
-                    <h3 className="text-zinc-300 font-medium text-lg">No Clipboard Selected</h3>
-                    <p className="text-zinc-500 text-sm mt-2 text-center max-w-sm">
+                  <div className="flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed border-slate-300 rounded-lg bg-white/30">
+                    <FileText className="h-16 w-16 text-slate-500 mb-4" />
+                    <h3 className="text-slate-700 font-medium text-lg">No Clipboard Selected</h3>
+                    <p className="text-slate-500 text-sm mt-2 text-center max-w-sm">
                       Select a clipboard from the sidebar or create a new one to start saving text snippets.
                     </p>
                   </div>
@@ -1041,13 +1041,13 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               {/* Role selector */}
               {hasWriteAccess && (
                 <div className="mb-3 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:space-x-4">
-                  <span className="text-sm text-zinc-400">Chat as:</span>
-                  <div className="flex rounded-md overflow-hidden border border-zinc-700 w-full sm:w-auto">
+                  <span className="text-sm text-slate-600">Chat as:</span>
+                  <div className="flex rounded-md overflow-hidden border border-slate-300 w-full sm:w-auto">
                     <button
                       onClick={() => setChatRole('owner')}
                       className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'owner'
-                        ? 'bg-amber-500 text-zinc-900'
-                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-300'
                         }`}
                     >
                       Owner
@@ -1055,8 +1055,8 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                     <button
                       onClick={() => setChatRole('visitor')}
                       className={`flex-1 sm:flex-none px-4 py-2 text-sm font-medium ${chatRole === 'visitor'
-                        ? 'bg-amber-500 text-zinc-900'
-                        : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-300'
                         }`}
                     >
                       Visitor
@@ -1066,10 +1066,10 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
               )}
 
               {/* Messages */}
-              <div className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg overflow-y-auto p-3 sm:p-4 space-y-3" style={{ maxHeight: '250px', minHeight: '150px' }}>
+              <div className="flex-1 bg-white border border-slate-300 rounded-lg overflow-y-auto p-3 sm:p-4 space-y-3" style={{ maxHeight: '250px', minHeight: '150px' }}>
                 {messages.length === 0 ? (
-                  <div className="text-center py-6 sm:py-8 text-zinc-500">
-                    <MessageCircle className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-zinc-600 mb-2" />
+                  <div className="text-center py-6 sm:py-8 text-slate-500">
+                    <MessageCircle className="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-slate-500 mb-2" />
                     <p className="text-sm">No messages yet. Start a conversation!</p>
                   </div>
                 ) : (
@@ -1080,8 +1080,8 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                     >
                       <div
                         className={`max-w-[85%] sm:max-w-[70%] rounded-lg px-3 sm:px-4 py-2 ${msg.sender === 'owner'
-                          ? 'bg-zinc-700 text-zinc-200'
-                          : 'bg-gradient-to-r from-amber-500 to-yellow-500 text-zinc-900'
+                          ? 'bg-slate-200 text-slate-800'
+                          : 'bg-blue-600 text-white'
                           }`}
                       >
                         <div className="text-xs opacity-70 mb-1">
@@ -1120,7 +1120,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                   <img
                     src={pastedImagePreview}
                     alt="To send"
-                    className="max-h-20 sm:max-h-24 rounded border border-zinc-600"
+                    className="max-h-20 sm:max-h-24 rounded border border-slate-300"
                   />
                   <button
                     onClick={clearPastedImage}
@@ -1142,7 +1142,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                 />
                 <button
                   onClick={() => chatImageInputRef.current?.click()}
-                  className="px-3 py-2 bg-zinc-700 text-zinc-300 rounded-lg hover:bg-zinc-600 active:bg-zinc-500 flex-shrink-0"
+                  className="px-3 py-2 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 active:bg-slate-300 flex-shrink-0"
                   title="Attach image"
                 >
                   <ImageIcon className="h-5 w-5" />
@@ -1154,14 +1154,14 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                   onPaste={handlePaste}
                   onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSendMessage()}
                   placeholder="Type a message..."
-                  className="flex-1 min-w-0 px-3 sm:px-4 py-2 border border-zinc-700 rounded-lg bg-zinc-800 text-white placeholder-zinc-500 focus:ring-amber-500 focus:border-amber-500 text-sm"
+                  className="flex-1 min-w-0 px-3 sm:px-4 py-2 border border-slate-300 rounded-lg bg-slate-100 text-slate-900 placeholder-slate-500 focus:ring-blue-600 focus:border-blue-600 text-sm"
                 />
                 <button
                   onClick={handleSendMessage}
                   disabled={isSendingMessage || (!chatMessage.trim() && !pastedImage)}
                   className={`px-3 sm:px-4 py-2 rounded-lg flex items-center justify-center flex-shrink-0 ${isSendingMessage || (!chatMessage.trim() && !pastedImage)
-                    ? 'bg-zinc-700 text-zinc-500 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-amber-400 to-yellow-500 text-zinc-900 hover:from-amber-500 hover:to-yellow-600 active:from-amber-600 active:to-yellow-700'
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-blue-600 text-white hover:bg-blue-700 active:from-blue-700 active:to-blue-700'
                     }`}
                 >
                   {isSendingMessage ? (
@@ -1171,7 +1171,7 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
                   )}
                 </button>
               </div>
-              <p className="text-xs text-zinc-500 mt-2 hidden sm:block">
+              <p className="text-xs text-slate-500 mt-2 hidden sm:block">
                 💡 Tip: Paste screenshots directly from clipboard (Ctrl+V)
               </p>
             </div>
@@ -1182,20 +1182,20 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
       {/* File Preview Modal */}
       {previewFile && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-50/95 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPreviewFile(null)}
         >
           <div className="relative max-w-4xl max-h-[90vh] w-full" onClick={(e) => e.stopPropagation()}>
             {/* Close button */}
             <button
               onClick={() => setPreviewFile(null)}
-              className="absolute -top-12 right-0 text-white hover:text-amber-400 text-xl font-bold"
+              className="absolute -top-12 right-0 text-slate-900 hover:text-blue-600 text-xl font-bold"
             >
               ✕ Close
             </button>
 
             {/* Preview content */}
-            <div className="bg-zinc-900 rounded-lg overflow-hidden">
+            <div className="bg-white rounded-lg overflow-hidden">
               {isImageFile(previewFile) && (
                 <img
                   src={getFileDownloadUrl(container.id, previewFile.id)}
@@ -1215,8 +1215,8 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
               {previewFile.type.startsWith('audio/') && (
                 <div className="p-8 flex flex-col items-center">
-                  <FileAudio className="h-24 w-24 text-pink-400 mb-4" />
-                  <p className="text-white mb-4">{previewFile.name}</p>
+                  <FileAudio className="h-24 w-24 text-pink-700 mb-4" />
+                  <p className="text-slate-900 mb-4">{previewFile.name}</p>
                   <audio
                     src={getFileDownloadUrl(container.id, previewFile.id)}
                     controls
@@ -1239,11 +1239,11 @@ const ContainerView: React.FC<ContainerViewProps> = ({ container, adminPassword,
 
             {/* File info */}
             <div className="mt-4 text-center">
-              <p className="text-white font-medium">{previewFile.name}</p>
-              <p className="text-zinc-400 text-sm">{formatFileSize(previewFile.size)}</p>
+              <p className="text-slate-900 font-medium">{previewFile.name}</p>
+              <p className="text-slate-600 text-sm">{formatFileSize(previewFile.size)}</p>
               <button
                 onClick={() => handleDownload(previewFile)}
-                className="mt-3 px-4 py-2 bg-gradient-to-r from-amber-400 to-yellow-500 text-zinc-900 rounded-lg hover:from-amber-500 hover:to-yellow-600 inline-flex items-center gap-2"
+                className="mt-3 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 inline-flex items-center gap-2"
               >
                 <Download className="h-4 w-4" />
                 Download

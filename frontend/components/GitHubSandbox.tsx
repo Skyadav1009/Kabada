@@ -10,7 +10,7 @@ import { newConnection, providers, ready, type Connection } from '../services/ag
 import { modelProfile, prepareChrome, requestStep } from '../services/agent';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Container, FileMeta, GitHubImportResult, AgentMessage, AgentFileChange, CloudSandboxInfo } from '../types';
-import { getContainerById, getFileDownloadUrl, commitToGitHub, commitBatchToGitHub, saveGitHubContainer, deleteContainer, runCloud, stopCloudSandbox } from '../services/storageService';
+import { workspaceFile, downloadWorkspaceFile, getContainerById, getFileDownloadUrl, commitToGitHub, commitBatchToGitHub, saveGitHubContainer, deleteContainer, runCloud, stopCloudSandbox } from '../services/storageService';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -48,26 +48,26 @@ type ContainerStatus = 'idle' | 'booting' | 'stopping' | 'error' | 'ready';
 function getFileIcon(filename: string) {
     const ext = filename.split('.').pop()?.toLowerCase() || '';
     const iconMap: Record<string, React.ReactNode> = {
-        js: <FileCode className="h-4 w-4 text-yellow-400" />,
-        jsx: <FileCode className="h-4 w-4 text-yellow-400" />,
-        ts: <FileCode className="h-4 w-4 text-blue-400" />,
-        tsx: <FileCode className="h-4 w-4 text-blue-400" />,
-        json: <FileJson className="h-4 w-4 text-yellow-300" />,
+        js: <FileCode className="h-4 w-4 text-blue-600" />,
+        jsx: <FileCode className="h-4 w-4 text-blue-600" />,
+        ts: <FileCode className="h-4 w-4 text-blue-700" />,
+        tsx: <FileCode className="h-4 w-4 text-blue-700" />,
+        json: <FileJson className="h-4 w-4 text-blue-600" />,
         md: <FileText className="h-4 w-4 text-gray-400" />,
-        css: <Code2 className="h-4 w-4 text-purple-400" />,
-        scss: <Code2 className="h-4 w-4 text-pink-400" />,
-        html: <Code2 className="h-4 w-4 text-orange-400" />,
-        svg: <Image className="h-4 w-4 text-green-400" />,
-        png: <Image className="h-4 w-4 text-green-400" />,
-        jpg: <Image className="h-4 w-4 text-green-400" />,
-        jpeg: <Image className="h-4 w-4 text-green-400" />,
-        gif: <Image className="h-4 w-4 text-green-400" />,
-        py: <FileCode className="h-4 w-4 text-green-500" />,
-        go: <FileCode className="h-4 w-4 text-cyan-400" />,
-        rs: <FileCode className="h-4 w-4 text-orange-500" />,
-        java: <FileCode className="h-4 w-4 text-red-400" />,
+        css: <Code2 className="h-4 w-4 text-purple-700" />,
+        scss: <Code2 className="h-4 w-4 text-pink-700" />,
+        html: <Code2 className="h-4 w-4 text-orange-700" />,
+        svg: <Image className="h-4 w-4 text-green-700" />,
+        png: <Image className="h-4 w-4 text-green-700" />,
+        jpg: <Image className="h-4 w-4 text-green-700" />,
+        jpeg: <Image className="h-4 w-4 text-green-700" />,
+        gif: <Image className="h-4 w-4 text-green-700" />,
+        py: <FileCode className="h-4 w-4 text-green-700" />,
+        go: <FileCode className="h-4 w-4 text-cyan-700" />,
+        rs: <FileCode className="h-4 w-4 text-orange-700" />,
+        java: <FileCode className="h-4 w-4 text-red-700" />,
     };
-    return iconMap[ext] || <FileIcon className="h-4 w-4 text-zinc-500" />;
+    return iconMap[ext] || <FileIcon className="h-4 w-4 text-slate-500" />;
 }
 
 function getLanguageFromFilename(filename: string): string {
@@ -189,11 +189,11 @@ function highlightCode(code: string, language: string): React.ReactNode {
     let pos = 0;
     for (const match of code.matchAll(pattern)) {
         const token = match[0];
-        const color = /^["'\x60]/.test(token) ? '#a5d6a7'
-            : markup ? (token.startsWith('<') ? '#f07178' : '#ffcb6b')
+        const color = /^["'\x60]/.test(token) ? '#047857'
+            : markup ? (token.startsWith('<') ? '#be123c' : '#92400e')
             : /^[#\/]/.test(token) ? '#6a737d'
-            : /^\d+$/.test(token) ? '#f78c6c'
-            : (python ? pyKeywords : jsKeywords).test(token) ? '#c792ea' : '';
+            : /^\d+$/.test(token) ? '#b45309'
+            : (python ? pyKeywords : jsKeywords).test(token) ? '#7e22ce' : '';
         if (!color) continue;
         parts.push(code.slice(pos, match.index), <span key={match.index} style={{ color }}>{token}</span>);
         pos = match.index! + token.length;
@@ -227,21 +227,21 @@ const TreeItem: React.FC<{
         <>
             <div
                 onClick={handleClick}
-                className={`flex items-center gap-2 px-2.5 py-2.5 md:py-1 min-h-[42px] md:min-h-0 cursor-pointer text-sm transition-colors hover:bg-zinc-700/50 active:bg-zinc-700/70 ${isSelected ? 'bg-amber-500/15 text-amber-300' : 'text-zinc-300'
+                className={`flex items-center gap-2 px-2.5 py-2.5 md:py-1 min-h-[42px] md:min-h-0 cursor-pointer text-sm transition-colors hover:bg-slate-300/50 active:bg-slate-300/70 ${isSelected ? 'bg-blue-600/15 text-blue-600' : 'text-slate-700'
                     }`}
                 style={{ paddingLeft: `${depth * 14 + 10}px` }}
             >
                 {node.isDir ? (
                     <>
                         {isExpanded ? (
-                            <ChevronDown className="h-4 w-4 md:h-3.5 md:w-3.5 text-zinc-500 flex-shrink-0" />
+                            <ChevronDown className="h-4 w-4 md:h-3.5 md:w-3.5 text-slate-500 flex-shrink-0" />
                         ) : (
-                            <ChevronRight className="h-4 w-4 md:h-3.5 md:w-3.5 text-zinc-500 flex-shrink-0" />
+                            <ChevronRight className="h-4 w-4 md:h-3.5 md:w-3.5 text-slate-500 flex-shrink-0" />
                         )}
                         {isExpanded ? (
-                            <FolderOpen className="h-4 w-4 text-amber-500 flex-shrink-0" />
+                            <FolderOpen className="h-4 w-4 text-blue-600 flex-shrink-0" />
                         ) : (
-                            <Folder className="h-4 w-4 text-amber-500 flex-shrink-0" />
+                            <Folder className="h-4 w-4 text-blue-600 flex-shrink-0" />
                         )}
                     </>
                 ) : (
@@ -252,7 +252,7 @@ const TreeItem: React.FC<{
                 )}
                 <span className="truncate flex-1 min-w-0">{node.name}</span>
                 {isModified && (
-                    <span className="h-2 w-2 rounded-full bg-amber-400 flex-shrink-0" title="Modified" />
+                    <span className="h-2 w-2 rounded-full bg-blue-600 flex-shrink-0" title="Modified" />
                 )}
             </div>
             {node.isDir && isExpanded && (
@@ -464,7 +464,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             let raw = drafts.current.get(fullPath) ?? pushed.current.get(fullPath) ?? agentFileCache.current.get(fullPath);
             if (raw === undefined && !f.id.startsWith('draft:')) {
                 try {
-                    const res = await fetch(getFileDownloadUrl(container.id, f.id));
+                    const res = await workspaceFile(getFileDownloadUrl(container.id, f.id));
                     if (res.ok) { raw = await res.text(); agentFileCache.current.set(fullPath, raw); }
                 } catch { /* ignore */ }
             }
@@ -590,7 +590,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             return;
         }
         setFileLoading(true);
-        fetch(getFileDownloadUrl(container.id, file.id))
+        workspaceFile(getFileDownloadUrl(container.id, file.id))
             .then(response => {
                 if (!response.ok) throw new Error('Failed to fetch');
                 return response.text();
@@ -616,27 +616,27 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
         const term = new XTerm({
             theme: {
-                background: '#09090b',
-                foreground: '#d4d4d8',
-                cursor: '#f59e0b',
-                cursorAccent: '#09090b',
-                selectionBackground: '#f59e0b33',
-                black: '#09090b',
+                background: '#ffffff',
+                foreground: '#253454',
+                cursor: '#2563eb',
+                cursorAccent: '#ffffff',
+                selectionBackground: '#2563eb33',
+                black: '#0f172a',
                 red: '#ef4444',
-                green: '#22c55e',
-                yellow: '#f59e0b',
+                green: '#15803d',
+                yellow: '#2563eb',
                 blue: '#3b82f6',
                 magenta: '#a855f7',
-                cyan: '#06b6d4',
-                white: '#d4d4d8',
+                cyan: '#087b94',
+                white: '#253454',
                 brightBlack: '#52525b',
-                brightRed: '#f87171',
-                brightGreen: '#4ade80',
-                brightYellow: '#fbbf24',
-                brightBlue: '#60a5fa',
-                brightMagenta: '#c084fc',
-                brightCyan: '#22d3ee',
-                brightWhite: '#fafafa',
+                brightRed: '#b91c1c',
+                brightGreen: '#047857',
+                brightYellow: '#275adc',
+                brightBlue: '#1d4ed8',
+                brightMagenta: '#7e22ce',
+                brightCyan: '#087b94',
+                brightWhite: '#162542',
             },
             fontFamily: '"Cascadia Code", "Fira Code", "JetBrains Mono", Menlo, Monaco, "Courier New", monospace',
             fontSize: 13,
@@ -890,7 +890,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                 original = pushed.current.get(filePath) ?? agentFileCache.current.get(filePath) ?? '';
                 if (!original && file) {
                     try {
-                        const res = await fetch(getFileDownloadUrl(container.id, file.id));
+                        const res = await workspaceFile(getFileDownloadUrl(container.id, file.id));
                         if (res.ok) {
                             original = await res.text();
                             agentFileCache.current.set(filePath, original);
@@ -1040,7 +1040,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             if (cached !== undefined) return cached;
             const file = byPath.get(path);
             if (!file || !isTextFile(file.name) || file.size > 1500000) throw new Error('Not a supported source file.');
-            const response = await fetch(getFileDownloadUrl(container.id, file.id), { signal });
+            const response = await workspaceFile(getFileDownloadUrl(container.id, file.id), { signal });
             if (!response.ok) throw new Error('Could not read ' + path);
             const text = await response.text();
             if (text.includes('\0')) throw new Error('Binary file.');
@@ -1281,11 +1281,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
     void _language;
     const statusBadge = useMemo(() => {
         const configs: Record<ContainerStatus, { color: string; icon: React.ReactNode; text: string }> = {
-            idle: { color: 'text-zinc-500', icon: null, text: '' },
-            booting: { color: 'text-amber-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Booting Cloud VM...' },
-            stopping: { color: 'text-zinc-400', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Stopping…' },
-            error: { color: 'text-red-400', icon: <AlertCircle className="h-3.5 w-3.5" />, text: 'Error' },
-            ready: { color: 'text-green-400', icon: <div className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />, text: 'Ready' },
+            idle: { color: 'text-slate-500', icon: null, text: '' },
+            booting: { color: 'text-blue-600', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Booting Cloud VM...' },
+            stopping: { color: 'text-slate-600', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, text: 'Stopping…' },
+            error: { color: 'text-red-700', icon: <AlertCircle className="h-3.5 w-3.5" />, text: 'Error' },
+            ready: { color: 'text-green-700', icon: <div className="h-2 w-2 rounded-full bg-green-400 animate-pulse" />, text: 'Ready' },
         };
         return configs[containerStatus];
     }, [containerStatus]);
@@ -1293,13 +1293,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
     // Loading state
     if (loading) {
         return (
-            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-zinc-950">
+            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-slate-50">
                 <div className="text-center">
-                    <svg className="animate-spin h-10 w-10 text-amber-500 mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <svg className="animate-spin h-10 w-10 text-blue-600 mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
-                    <p className="text-zinc-400 text-lg">Loading sandbox...</p>
+                    <p className="text-slate-600 text-lg">Loading sandbox...</p>
                 </div>
             </div>
         );
@@ -1308,12 +1308,12 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
     // Error state
     if (error || !container) {
         return (
-            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-zinc-950">
+            <div className="flex items-center justify-center h-[calc(100dvh-40px)] bg-slate-50">
                 <div className="text-center">
-                    <p className="text-red-400 text-lg mb-4">{error || 'Something went wrong'}</p>
+                    <p className="text-red-700 text-lg mb-4">{error || 'Something went wrong'}</p>
                     <button
                         onClick={onClose}
-                        className="px-4 py-2 bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors"
+                        className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors"
                     >
                         Go Home
                     </button>
@@ -1326,9 +1326,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
     return (
         <>
-            <div className="flex flex-col h-[calc(100dvh-40px)] bg-zinc-950">
+            <div className="flex flex-col h-[calc(100dvh-40px)] bg-slate-50">
                 {/* Top Bar */}
-                <div className="relative flex items-center justify-between px-2.5 sm:px-3 gap-2 h-11 md:h-auto md:py-1.5 bg-zinc-900/80 border-b border-zinc-800 flex-shrink-0 z-30">
+                <div className="relative flex items-center justify-between px-2.5 sm:px-3 gap-2 h-11 md:h-auto md:py-1.5 bg-white/80 border-b border-slate-200 flex-shrink-0 z-30">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                         {/* Mobile Explorer toggle */}
                         <button
@@ -1336,11 +1336,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             aria-label="Toggle file explorer"
                             aria-expanded={showSidebar}
                             onClick={() => { setShowMobileMenu(false); setShowAgentPanel(false); setShowSidebar(!showSidebar); }}
-                            className="md:hidden relative p-2 -ml-1 rounded-lg hover:bg-zinc-800 active:bg-zinc-700 text-zinc-300 shrink-0"
+                            className="md:hidden relative p-2 -ml-1 rounded-lg hover:bg-slate-200 active:bg-slate-300 text-slate-700 shrink-0"
                         >
                             <Menu className="h-4 w-4" />
                             {modifiedFiles.size > 0 && (
-                                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
+                                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-blue-600" />
                             )}
                         </button>
 
@@ -1349,23 +1349,23 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             {containerStatus !== 'idle' && statusBadge.icon && (
                                 <span className={`shrink-0 ${statusBadge.color}`}>{statusBadge.icon}</span>
                             )}
-                            <span className="text-xs font-medium text-zinc-200 truncate">
+                            <span className="text-xs font-medium text-slate-800 truncate">
                                 {selectedFile ? selectedFile.name : `${importResult.fileCount} files`}
                             </span>
                             {selectedFile && modifiedFiles.has(selectedFile.path) && (
-                                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
                             )}
                         </div>
 
                         {/* Desktop language & stars */}
                         <div className="hidden md:flex items-center gap-2 min-w-0">
                             {repoInfo.language && (
-                                <span className="text-xs text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                                <span className="text-xs text-blue-600/80 bg-blue-600/10 px-2 py-0.5 rounded-full">
                                     {repoInfo.language}
                                 </span>
                             )}
                             {repoInfo.stars > 0 && (
-                                <span className="flex items-center gap-1 text-xs text-zinc-500">
+                                <span className="flex items-center gap-1 text-xs text-slate-500">
                                     <Star className="h-3 w-3" /> {repoInfo.stars.toLocaleString()}
                                 </span>
                             )}
@@ -1385,7 +1385,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             <button
                                 disabled={agentLoading || syncing}
                                 onClick={startCloudSandboxFlow}
-                                className="hidden sm:inline-flex text-xs text-emerald-300 hover:text-emerald-200 px-2 py-1 rounded-md hover:bg-emerald-500/10 transition-colors"
+                                className="hidden sm:inline-flex text-xs text-emerald-700 hover:text-emerald-700 px-2 py-1 rounded-md hover:bg-emerald-500/10 transition-colors"
                             >
                                 {syncing ? 'Syncing…' : previewUrl ? 'Sync & run' : 'Start preview'}
                             </button>
@@ -1423,24 +1423,24 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                         {/* Commit & Push button */}
                         {recoveryFailed && modifiedFiles.size > 0 && (
-                            <span className="hidden md:inline text-xs text-amber-400">Draft recovery unavailable</span>
+                            <span className="hidden md:inline text-xs text-blue-600">Draft recovery unavailable</span>
                         )}
                         {modifiedFiles.size > 0 && (
                             <button
                                 disabled={agentLoading}
                                 onClick={handleOpenCommitModal}
-                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-amber-600 text-white rounded-lg hover:bg-amber-500 active:bg-amber-700 transition-colors font-medium"
+                                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs bg-blue-700 text-white rounded-lg hover:bg-blue-600 active:bg-blue-700 transition-colors font-medium"
                                 title="Commit & push changes to GitHub"
                             >
                                 <GitCommit className="h-3.5 w-3.5" />
                                 <span className="hidden md:inline">Commit &amp; Push</span>
-                                <span className="bg-amber-500/50 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
+                                <span className="bg-white/20 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
                                     {modifiedFiles.size}
                                 </span>
                             </button>
                         )}
 
-                        <span className="text-xs text-zinc-600 hidden md:inline">
+                        <span className="text-xs text-slate-500 hidden md:inline">
                             {importResult.fileCount} files
                         </span>
 
@@ -1449,8 +1449,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             onClick={() => { setShowSidebar(false); setShowAgentPanel(!showAgentPanel); }}
                             className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-colors font-medium border ${
                                 showAgentPanel
-                                    ? 'bg-purple-600/20 text-purple-300 border-purple-500/40'
-                                    : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:bg-zinc-700'
+                                    ? 'bg-purple-600/20 text-purple-700 border-purple-500/40'
+                                    : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-300'
                             }`}
                             title="Toggle AI Agent panel"
                         >
@@ -1485,25 +1485,25 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                             <button
                                 onClick={handleCopyUrl}
-                                title="Share sandbox"
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
+                                title="Copy private link (only your account can open it)"
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors border border-slate-300"
                             >
-                                {copied ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Share2 className="h-3.5 w-3.5" />}
-                                <span>{copied ? 'Copied!' : 'Share'}</span>
+                                {copied ? <Check className="h-3.5 w-3.5 text-green-700" /> : <Share2 className="h-3.5 w-3.5" />}
+                                <span>{copied ? 'Copied!' : 'Copy link'}</span>
                             </button>
                             <a
                                 href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
                                 target="_blank"
                                 title="Open on GitHub"
                                 rel="noopener noreferrer"
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-zinc-800 text-zinc-300 rounded-lg hover:bg-zinc-700 transition-colors border border-zinc-700"
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-300 transition-colors border border-slate-300"
                             >
                                 <ExternalLink className="h-3.5 w-3.5" />
                                 <span>GitHub</span>
                             </a>
                             <button
                                 onClick={onClose}
-                                className="p-1.5 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
+                                className="p-1.5 rounded-md hover:bg-slate-200 text-slate-600 hover:text-slate-800 transition-colors"
                                 aria-label="Close IDE"
                             >
                                 <X className="h-5 w-5" />
@@ -1517,19 +1517,19 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 aria-label="More actions"
                                 aria-expanded={showMobileMenu}
                                 onClick={() => setShowMobileMenu(!showMobileMenu)}
-                                className="p-2 -mr-1 rounded-lg text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700 transition-colors"
+                                className="p-2 -mr-1 rounded-lg text-slate-700 hover:bg-slate-200 active:bg-slate-300 transition-colors"
                             >
                                 <MoreVertical className="h-4 w-4" />
                             </button>
                             {showMobileMenu && (
                                 <>
                                     <div className="fixed inset-0 z-40" onClick={() => setShowMobileMenu(false)} />
-                                    <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl py-1.5 z-50 text-sm">
+                                    <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white border border-slate-300 shadow-2xl py-1.5 z-50 text-sm">
                                         {containerStatus === 'ready' && (
                                             <button
                                                 disabled={agentLoading || syncing}
                                                 onClick={() => { setShowMobileMenu(false); startCloudSandboxFlow(); }}
-                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-300 hover:bg-zinc-800 active:bg-zinc-700 text-left disabled:opacity-40"
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-700 hover:bg-slate-200 active:bg-slate-300 text-left disabled:opacity-40"
                                             >
                                                 <RefreshCw className="h-4 w-4" />
                                                 <span>{syncing ? 'Syncing…' : previewUrl ? 'Sync & run' : 'Start preview'}</span>
@@ -1538,7 +1538,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         {isTemporary ? (
                                             <button
                                                 onClick={() => { setShowMobileMenu(false); setShowSaveModal(true); }}
-                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-300 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-emerald-700 hover:bg-slate-200 active:bg-slate-300 text-left"
                                             >
                                                 <Save className="h-4 w-4" />
                                                 <span>Save Sandbox</span>
@@ -1546,7 +1546,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         ) : (
                                             <button
                                                 onClick={() => { setShowMobileMenu(false); setShowDeleteModal(true); }}
-                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-red-400 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-red-700 hover:bg-slate-200 active:bg-slate-300 text-left"
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                                 <span>Delete Container</span>
@@ -1554,25 +1554,25 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         )}
                                         <button
                                             onClick={() => { setShowMobileMenu(false); handleCopyUrl(); }}
-                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-200 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-slate-800 hover:bg-slate-200 active:bg-slate-300 text-left"
                                         >
-                                            {copied ? <Check className="h-4 w-4 text-green-400" /> : <Share2 className="h-4 w-4" />}
-                                            <span>{copied ? 'Link Copied!' : 'Share Sandbox'}</span>
+                                            {copied ? <Check className="h-4 w-4 text-green-700" /> : <Share2 className="h-4 w-4" />}
+                                            <span>{copied ? 'Link Copied!' : 'Copy private link'}</span>
                                         </button>
                                         <a
                                             href={`https://github.com/${repoInfo.owner}/${repoInfo.repo}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             onClick={() => setShowMobileMenu(false)}
-                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-200 hover:bg-zinc-800 active:bg-zinc-700"
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-slate-800 hover:bg-slate-200 active:bg-slate-300"
                                         >
                                             <ExternalLink className="h-4 w-4" />
                                             <span>Open on GitHub</span>
                                         </a>
-                                        <div className="my-1 border-t border-zinc-800" />
+                                        <div className="my-1 border-t border-slate-200" />
                                         <button
                                             onClick={() => { setShowMobileMenu(false); onClose(); }}
-                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700 text-left"
+                                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-slate-700 hover:bg-slate-200 active:bg-slate-300 text-left"
                                         >
                                             <X className="h-4 w-4" />
                                             <span>Exit IDE</span>
@@ -1588,13 +1588,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                 <div className="relative flex flex-1 overflow-hidden" ref={mainContentRef}>
                     {/* Sidebar - File Tree */}
                     <div
-                        className={`${showSidebar ? 'flex' : 'hidden'} md:flex flex-col w-[82vw] max-w-[320px] md:w-64 lg:w-72 shrink-0 bg-zinc-900 md:bg-zinc-900/50 border-r border-zinc-800 overflow-hidden absolute md:relative z-20 inset-y-0 left-0 shadow-2xl md:shadow-none`}
+                        className={`${showSidebar ? 'flex' : 'hidden'} md:flex flex-col w-[82vw] max-w-[320px] md:w-64 lg:w-72 shrink-0 bg-white md:bg-white/50 border-r border-slate-200 overflow-hidden absolute md:relative z-20 inset-y-0 left-0 shadow-2xl md:shadow-none`}
                     >
-                        <div className="flex items-center justify-between px-3 py-2.5 border-b border-zinc-800/80 shrink-0">
+                        <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-200/80 shrink-0">
                             <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Explorer</span>
+                                <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Explorer</span>
                                 {modifiedFiles.size > 0 && (
-                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-600/20 text-blue-600">
                                         {modifiedFiles.size} edited
                                     </span>
                                 )}
@@ -1603,28 +1603,28 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 type="button"
                                 aria-label="Close file explorer"
                                 onClick={() => setShowSidebar(false)}
-                                className="md:hidden p-1.5 -mr-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
+                                className="md:hidden p-1.5 -mr-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <div className="p-2 border-b border-zinc-800/60 shrink-0">
+                        <div className="p-2 border-b border-slate-200/60 shrink-0">
                             <div className="relative">
-                                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500 pointer-events-none" />
+                                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500 pointer-events-none" />
                                 <input
                                     type="search"
                                     value={fileSearch}
                                     onChange={(e) => setFileSearch(e.target.value)}
                                     placeholder="Filter files..."
                                     aria-label="Filter files"
-                                    className="w-full pl-8 pr-7 py-2 md:py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-base md:text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-amber-500/50"
+                                    className="w-full pl-8 pr-7 py-2 md:py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-base md:text-xs text-slate-800 placeholder-slate-500 outline-none focus:border-blue-600/50"
                                 />
                                 {fileSearch && (
                                     <button
                                         type="button"
                                         aria-label="Clear filter"
                                         onClick={() => setFileSearch('')}
-                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-300"
+                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700"
                                     >
                                         <X className="h-3.5 w-3.5" />
                                     </button>
@@ -1633,7 +1633,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                         </div>
                         <div className="flex-1 overflow-y-auto touch-scroll py-1">
                             {fileTree.length === 0 ? (
-                                <p className="px-3 py-6 text-center text-xs text-zinc-500">
+                                <p className="px-3 py-6 text-center text-xs text-slate-500">
                                     No files match "{fileSearch}"
                                 </p>
                             ) : (
@@ -1671,16 +1671,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             {selectedFile ? (
                                 <>
                                     {/* File Tab Bar */}
-                                    <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-zinc-900 border-b border-zinc-800 flex-shrink-0 min-w-0">
-                                        <div className="flex items-center gap-1.5 text-xs sm:text-sm px-2 py-1.5 sm:py-1 bg-zinc-800 rounded-lg text-zinc-200 min-w-0 truncate">
+                                    <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-white border-b border-slate-200 flex-shrink-0 min-w-0">
+                                        <div className="flex items-center gap-1.5 text-xs sm:text-sm px-2 py-1.5 sm:py-1 bg-slate-100 rounded-lg text-slate-800 min-w-0 truncate">
                                             {getFileIcon(selectedFile.name)}
                                             <span className="truncate">{selectedFile.path}</span>
                                             {modifiedFiles.has(selectedFile.path) && (
-                                                <span className="h-2 w-2 rounded-full bg-amber-400 flex-shrink-0" title="Modified" />
+                                                <span className="h-2 w-2 rounded-full bg-blue-600 flex-shrink-0" title="Modified" />
                                             )}
                                         </div>
                                         {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
-                                            <span className="text-xs text-zinc-600 ml-1 hidden lg:inline shrink-0">
+                                            <span className="text-xs text-slate-500 ml-1 hidden lg:inline shrink-0">
                                                 {formatFileSize(selectedFile.file.size)}
                                             </span>
                                         )}
@@ -1689,7 +1689,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             <button
                                                 type="button"
                                                 onClick={() => askAgentAboutFile(selectedFile.path)}
-                                                className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs rounded-lg bg-purple-600/15 text-purple-300 border border-purple-500/25 hover:bg-purple-600/25 active:bg-purple-600/35 transition-colors"
+                                                className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs rounded-lg bg-purple-600/15 text-purple-700 border border-purple-500/25 hover:bg-purple-600/25 active:bg-purple-600/35 transition-colors"
                                                 title="Ask AI Agent about this file"
                                             >
                                                 <Sparkles className="h-3.5 w-3.5" />
@@ -1701,7 +1701,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     type="button"
                                                     onClick={() => setWordWrap(w => !w)}
                                                     aria-pressed={wordWrap}
-                                                    className={`p-1.5 rounded-lg transition-colors ${wordWrap ? 'text-amber-400 bg-amber-500/10' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'}`}
+                                                    className={`p-1.5 rounded-lg transition-colors ${wordWrap ? 'text-blue-600 bg-blue-600/10' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200'}`}
                                                     title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
                                                 >
                                                     <WrapText className="h-3.5 w-3.5" />
@@ -1712,8 +1712,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 <button
                                                     onClick={handleToggleEdit}
                                                     className={`flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs rounded-lg transition-colors ${isEditing
-                                                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                                                        ? 'bg-blue-600/20 text-blue-600 border border-blue-600/30'
+                                                        : 'text-slate-600 hover:text-slate-800 hover:bg-slate-200'
                                                         }`}
                                                     title={isEditing ? 'Exit edit mode' : 'Edit file'}
                                                 >
@@ -1727,7 +1727,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     <button
                                                         type="button"
                                                         onClick={() => openDiffViewer(selectedFile.path)}
-                                                        className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-amber-500/15 text-amber-300 rounded-lg border border-amber-500/25 hover:bg-amber-500/25 transition-colors"
+                                                        className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-blue-600/15 text-blue-600 rounded-lg border border-blue-600/25 hover:bg-blue-600/25 transition-colors"
                                                         title="Review diff"
                                                     >
                                                         <FileDiff className="h-3.5 w-3.5" />
@@ -1739,7 +1739,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                         onClick={() => {
                                                             if (window.confirm(`Revert uncommitted changes to "${selectedFile.path}"?`)) revertFile(selectedFile.path);
                                                         }}
-                                                        className="p-1.5 text-zinc-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                                                        className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-500/10 rounded-lg transition-colors"
                                                         title="Revert changes"
                                                     >
                                                         <RotateCcw className="h-3.5 w-3.5" />
@@ -1751,7 +1751,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 <button
                                                     disabled={agentLoading}
                                                     onClick={handleOpenCommitModal}
-                                                    className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-green-600/20 text-green-400 rounded-lg border border-green-500/30 hover:bg-green-600/30 transition-colors"
+                                                    className="flex items-center gap-1 px-2 py-1.5 sm:py-1 text-xs bg-green-600/20 text-green-700 rounded-lg border border-green-500/30 hover:bg-green-600/30 transition-colors"
                                                     title="Commit & push changes (Ctrl+S)"
                                                 >
                                                     <Save className="h-3.5 w-3.5" />
@@ -1759,43 +1759,43 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 </button>
                                             )}
                                             {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
-                                                <a
-                                                    href={getFileDownloadUrl(container.id, selectedFile.file.id, true)}
-                                                    className="p-1.5 text-zinc-500 hover:text-zinc-300 transition-colors hidden sm:inline-flex"
+                                                <button
+                                                    onClick={() => downloadWorkspaceFile(container.id, selectedFile.file!.id, selectedFile.name).catch(() => alert('Download failed. Reopen your workspace and try again.'))}
+                                                    className="p-1.5 text-slate-500 hover:text-slate-700 transition-colors hidden sm:inline-flex"
                                                     title="Download file"
                                                 >
                                                     <Download className="h-4 w-4" />
-                                                </a>
+                                                </button>
                                             )}
                                         </div>
                                     </div>
 
                                     {/* File Content */}
-                                    <div className="flex-1 overflow-auto bg-zinc-950">
+                                    <div className="flex-1 overflow-auto bg-slate-50">
                                         {fileLoading ? (
                                             <div className="flex items-center justify-center h-full">
-                                                <svg className="animate-spin h-6 w-6 text-amber-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                                <svg className="animate-spin h-6 w-6 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                                                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                                 </svg>
                                             </div>
                                         ) : loadFailed && !isEditing ? (
-                                            <div className="p-5 text-sm text-zinc-400">Could not load this file.
-                                                <button className="ml-2 text-amber-400" onClick={() => setSelectedFile({ ...selectedFile })}>Retry</button>
+                                            <div className="p-5 text-sm text-slate-600">Could not load this file.
+                                                <button className="ml-2 text-blue-600" onClick={() => setSelectedFile({ ...selectedFile })}>Retry</button>
                                             </div>
                                         ) : fileContent === '__BINARY__' ? (
-                                            <div className="flex flex-col items-center justify-center h-full text-zinc-500">
-                                                <FileIcon className="h-16 w-16 mb-4 text-zinc-600" />
+                                            <div className="flex flex-col items-center justify-center h-full text-slate-500">
+                                                <FileIcon className="h-16 w-16 mb-4 text-slate-500" />
                                                 <p className="text-lg font-medium mb-2">Binary File</p>
                                                 <p className="text-sm mb-4">This file cannot be displayed as text.</p>
                                                 {selectedFile.file && !selectedFile.file.id.startsWith('draft:') && (
-                                                    <a
-                                                        href={getFileDownloadUrl(container.id, selectedFile.file.id, true)}
-                                                        className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 text-amber-400 rounded-lg hover:bg-amber-500/30 transition-colors border border-amber-500/30"
+                                                    <button
+                                                        onClick={() => downloadWorkspaceFile(container.id, selectedFile.file!.id, selectedFile.name).catch(() => alert('Download failed. Reopen your workspace and try again.'))}
+                                                        className="flex items-center gap-2 px-4 py-2 bg-blue-600/20 text-blue-600 rounded-lg hover:bg-blue-600/30 transition-colors border border-blue-600/30"
                                                     >
                                                         <Download className="h-4 w-4" />
                                                         Download ({formatFileSize(selectedFile.file.size)})
-                                                    </a>
+                                                    </button>
                                                 )}
                                             </div>
                                         ) : (
@@ -1811,13 +1811,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     </div>
                                 </>
                             ) : (
-                                <div className="flex flex-col items-center justify-center h-full text-zinc-500">
-                                    <Code2 className="h-16 w-16 mb-4 text-zinc-700" />
-                                    <h3 className="text-xl font-medium text-zinc-400 mb-2">
+                                <div className="flex flex-col items-center justify-center h-full text-slate-500">
+                                    <Code2 className="h-16 w-16 mb-4 text-slate-500" />
+                                    <h3 className="text-xl font-medium text-slate-600 mb-2">
                                         {repoInfo.owner}/{repoInfo.repo}
                                     </h3>
                                     {repoInfo.description && (
-                                        <p className="text-sm text-zinc-600 mb-4 max-w-md text-center">
+                                        <p className="text-sm text-slate-500 mb-4 max-w-md text-center">
                                             {repoInfo.description}
                                         </p>
                                     )}
@@ -1826,9 +1826,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         <button
                                             type="button"
                                             onClick={() => setShowSidebar(true)}
-                                            className="md:hidden flex items-center gap-2 px-4 py-2.5 bg-zinc-800 border border-zinc-700 text-zinc-100 rounded-xl hover:bg-zinc-700 transition-colors font-medium text-sm"
+                                            className="md:hidden flex items-center gap-2 px-4 py-2.5 bg-slate-100 border border-slate-300 text-slate-800 rounded-xl hover:bg-slate-300 transition-colors font-medium text-sm"
                                         >
-                                            <Folder className="h-4 w-4 text-amber-400" />
+                                            <Folder className="h-4 w-4 text-blue-600" />
                                             Browse Files
                                         </button>
                                         <button
@@ -1857,26 +1857,26 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                         {/* Resize Handle (desktop only) */}
                         {bottomPanel && (
                             <div
-                                className={`hidden md:flex h-1 bg-zinc-800 cursor-row-resize items-center justify-center hover:bg-amber-500/50 transition-colors flex-shrink-0 group ${isResizing ? 'bg-amber-500/50' : ''}`}
+                                className={`hidden md:flex h-1 bg-slate-100 cursor-row-resize items-center justify-center hover:bg-blue-600/50 transition-colors flex-shrink-0 group ${isResizing ? 'bg-blue-600/50' : ''}`}
                                 onMouseDown={handleResizeStart}
                             >
-                                <GripHorizontal className="h-3 w-3 text-zinc-600 group-hover:text-amber-400 transition-colors" />
+                                <GripHorizontal className="h-3 w-3 text-slate-500 group-hover:text-blue-600 transition-colors" />
                             </div>
                         )}
 
                         {/* Bottom Panel (full-height on mobile, resizable split on desktop) */}
                         {bottomPanel && (
                             <div
-                                className="flex flex-col bg-zinc-950 border-t border-zinc-800 overflow-hidden flex-1 md:flex-none md:shrink-0"
+                                className="flex flex-col bg-slate-50 border-t border-slate-200 overflow-hidden flex-1 md:flex-none md:shrink-0"
                                 style={typeof window !== 'undefined' && window.innerWidth >= 768 ? { height: `${panelHeight}%` } : undefined}
                             >
                                 {/* Panel Tab Bar */}
-                                <div className="flex items-center px-2 bg-zinc-900 border-b border-zinc-800 flex-shrink-0">
+                                <div className="flex items-center px-2 bg-white border-b border-slate-200 flex-shrink-0">
                                     <button
                                         onClick={() => togglePanel('terminal')}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors border-b-2 ${bottomPanel === 'terminal'
-                                            ? 'text-amber-400 border-amber-400'
-                                            : 'text-zinc-500 border-transparent hover:text-zinc-300'
+                                            ? 'text-blue-600 border-blue-600'
+                                            : 'text-slate-500 border-transparent hover:text-slate-700'
                                             }`}
                                     >
                                         <Terminal className="h-3.5 w-3.5" />
@@ -1885,8 +1885,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     <button
                                         onClick={() => togglePanel('preview')}
                                         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors border-b-2 ${bottomPanel === 'preview'
-                                            ? 'text-amber-400 border-amber-400'
-                                            : 'text-zinc-500 border-transparent hover:text-zinc-300'
+                                            ? 'text-blue-600 border-blue-600'
+                                            : 'text-slate-500 border-transparent hover:text-slate-700'
                                             }`}
                                     >
                                         <Eye className="h-3.5 w-3.5" />
@@ -1906,7 +1906,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                         window.requestAnimationFrame(() => { frame.src = previewUrl; });
                                                     }
                                                 }}
-                                                className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
+                                                className="p-1 text-slate-500 hover:text-slate-700 transition-colors"
                                                 title="Refresh preview"
                                             >
                                                 <RefreshCw className="h-3.5 w-3.5" />
@@ -1914,7 +1914,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         )}
                                         <button
                                             onClick={() => setBottomPanel(null)}
-                                            className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
+                                            className="p-1 text-slate-500 hover:text-slate-700 transition-colors"
                                             title="Close panel"
                                         >
                                             <X className="h-3.5 w-3.5" />
@@ -1924,7 +1924,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {/* One-Tap Script Runner Bar (when Terminal is active) */}
                                 {bottomPanel === 'terminal' && (repoScripts.length > 0 || lastFailedCheck) && (
-                                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900/80 border-b border-zinc-800 overflow-x-auto scrollbar-none shrink-0">
+                                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/80 border-b border-slate-200 overflow-x-auto scrollbar-none shrink-0">
                                         {lastFailedCheck && (
                                             <button
                                                 type="button"
@@ -1943,9 +1943,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     type="button"
                                                     disabled={agentLoading || syncing || Boolean(runningScript) || containerStatus === 'booting' || containerStatus === 'stopping'}
                                                     onClick={() => runScriptInCloud(script)}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-200 border border-zinc-700/80 disabled:opacity-45 shrink-0 transition-colors"
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-100 hover:bg-slate-300 active:bg-slate-300 text-slate-800 border border-slate-300/80 disabled:opacity-45 shrink-0 transition-colors"
                                                 >
-                                                    {active ? <Loader2 className="h-3 w-3 animate-spin text-amber-400" /> : <Play className="h-3 w-3 text-emerald-400" />}
+                                                    {active ? <Loader2 className="h-3 w-3 animate-spin text-blue-600" /> : <Play className="h-3 w-3 text-emerald-700" />}
                                                     <span>{script.label}</span>
                                                 </button>
                                             );
@@ -1968,8 +1968,8 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             {previewUrl ? (
                                                 <>
                                                     {/* URL bar */}
-                                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-zinc-900/50 border-b border-zinc-800/50 flex-shrink-0">
-                                                        <div className="flex items-center gap-1.5 flex-1 bg-zinc-800 rounded-md px-3 py-1 text-xs text-zinc-400 font-mono truncate">
+                                                    <div className="flex items-center gap-2 px-3 py-1.5 bg-white/50 border-b border-slate-200/50 flex-shrink-0">
+                                                        <div className="flex items-center gap-1.5 flex-1 bg-slate-100 rounded-md px-3 py-1 text-xs text-slate-600 font-mono truncate">
                                                             <div className="h-2 w-2 rounded-full bg-green-400 flex-shrink-0" />
                                                             {previewUrl}
                                                         </div>
@@ -1977,7 +1977,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                             href={previewUrl}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
-                                                            className="p-1 text-zinc-500 hover:text-zinc-300 transition-colors"
+                                                            className="p-1 text-slate-500 hover:text-slate-700 transition-colors"
                                                             title="Open in new tab"
                                                         >
                                                             <ExternalLink className="h-3.5 w-3.5" />
@@ -1993,12 +1993,12 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     />
                                                 </>
                                             ) : (
-                                                <div className="flex flex-col items-center justify-center h-full text-zinc-500">
+                                                <div className="flex flex-col items-center justify-center h-full text-slate-500">
                                                     {containerStatus === 'idle' ? (
                                                         <>
-                                                            <Eye className="h-12 w-12 mb-3 text-zinc-700" />
-                                                            <p className="text-sm font-medium text-zinc-400 mb-1">No preview available</p>
-                                                            <p className="text-xs text-zinc-600 mb-3">Click Run (Cloud) to start the dev server</p>
+                                                            <Eye className="h-12 w-12 mb-3 text-slate-500" />
+                                                            <p className="text-sm font-medium text-slate-600 mb-1">No preview available</p>
+                                                            <p className="text-xs text-slate-500 mb-3">Click Run (Cloud) to start the dev server</p>
 
                                                             {hasPackageJson && (
                                                                 <div className="flex flex-col items-center gap-3 w-full max-w-[200px]">
@@ -2014,16 +2014,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                         </>
                                                     ) : containerStatus === 'error' ? (
                                                         <>
-                                                            <AlertCircle className="h-12 w-12 mb-3 text-red-500/60" />
-                                                            <p className="text-sm font-medium text-red-400 mb-1">Failed to start</p>
-                                                            <p className="text-xs text-zinc-600">{statusMessage}</p>
+                                                            <AlertCircle className="h-12 w-12 mb-3 text-red-700/60" />
+                                                            <p className="text-sm font-medium text-red-700 mb-1">Failed to start</p>
+                                                            <p className="text-xs text-slate-500">{statusMessage}</p>
                                                         </>
                                                     ) : (
                                                         <>
-                                                            <Loader2 className="h-10 w-10 mb-3 text-amber-500 animate-spin" />
-                                                            <p className="text-sm font-medium text-zinc-400 mb-1">Starting dev server...</p>
-                                                            <p className="text-xs text-zinc-600">{statusMessage}</p>
-                                                            <p className="text-xs text-zinc-700 mt-2">Check the Terminal tab for progress</p>
+                                                            <Loader2 className="h-10 w-10 mb-3 text-blue-600 animate-spin" />
+                                                            <p className="text-sm font-medium text-slate-600 mb-1">Starting dev server...</p>
+                                                            <p className="text-xs text-slate-500">{statusMessage}</p>
+                                                            <p className="text-xs text-slate-500 mt-2">Check the Terminal tab for progress</p>
                                                         </>
                                                     )}
                                                 </div>
@@ -2037,17 +2037,17 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                         {/* Bottom Panel Toggle Bar (desktop only, when panel is closed) */}
                         {!bottomPanel && (
-                            <div className="hidden md:flex items-center px-2 py-0.5 bg-zinc-900 border-t border-zinc-800 flex-shrink-0">
+                            <div className="hidden md:flex items-center px-2 py-0.5 bg-white border-t border-slate-200 flex-shrink-0">
                                 <button
                                     onClick={() => togglePanel('terminal')}
-                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
+                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 transition-colors"
                                 >
                                     <Terminal className="h-3.5 w-3.5" />
                                     Terminal
                                 </button>
                                 <button
                                     onClick={() => togglePanel('preview')}
-                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
+                                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 transition-colors"
                                 >
                                     <Eye className="h-3.5 w-3.5" />
                                     Preview
@@ -2068,17 +2068,17 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                     {/* Right Side / Mobile Full-Screen Agent Panel */}
                     {showAgentPanel && (
                         <div
-                            className="flex flex-col bg-zinc-900 md:border-l border-zinc-800 flex-shrink-0 overflow-hidden max-md:fixed max-md:inset-0 max-md:z-[60] max-md:w-full max-md:h-[100dvh] md:w-[400px]"
+                            className="flex flex-col bg-white md:border-l border-slate-200 flex-shrink-0 overflow-hidden max-md:fixed max-md:inset-0 max-md:z-[60] max-md:w-full max-md:h-[100dvh] md:w-[400px]"
                         >
                             {/* Agent Panel Header */}
-                            <div className="flex items-center justify-between gap-2 px-3 py-2.5 pt-safe border-b border-zinc-800 bg-zinc-900 shrink-0">
+                            <div className="flex items-center justify-between gap-2 px-3 py-2.5 pt-safe border-b border-slate-200 bg-white shrink-0">
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                     <div className="h-8 w-8 rounded-xl bg-purple-500/15 border border-purple-500/25 flex items-center justify-center shrink-0">
-                                        <Bot className="h-4 w-4 text-purple-300" />
+                                        <Bot className="h-4 w-4 text-purple-700" />
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-sm font-semibold text-white truncate">Code Dock Agent</span>
+                                            <span className="text-sm font-semibold text-slate-900 truncate">Code Dock Agent</span>
                                             {agentLoading && (
                                                 <span className="h-2 w-2 rounded-full bg-purple-400 animate-pulse shrink-0" />
                                             )}
@@ -2086,9 +2086,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         <button
                                             type="button"
                                             onClick={() => setOpenAgentDrawer(openAgentDrawer === 'provider' ? 'none' : 'provider')}
-                                            className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 max-w-full transition-colors"
+                                            className="flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-800 max-w-full transition-colors"
                                         >
-                                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${connection.restoring ? 'bg-amber-400 animate-pulse' : ready(connection) ? 'bg-emerald-400' : 'bg-amber-500'}`} />
+                                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${connection.restoring ? 'bg-blue-600 animate-pulse' : ready(connection) ? 'bg-emerald-400' : 'bg-blue-600'}`} />
                                             <span className="truncate">{providers[connection.id].name} · {connection.restoring ? 'Restoring…' : ready(connection) ? connection.model : 'Connect'}</span>
                                             <ChevronDownIcon className={`h-3 w-3 shrink-0 transition-transform ${openAgentDrawer === 'provider' ? 'rotate-180' : ''}`} />
                                         </button>
@@ -2107,7 +2107,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     if (rememberChat) persistChat([]);
                                                 }
                                             }}
-                                            className="p-2 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-800 active:bg-zinc-700 disabled:opacity-40 transition-colors"
+                                            className="p-2 rounded-lg text-slate-600 hover:text-red-700 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-40 transition-colors"
                                         >
                                             <Trash2 className="h-4 w-4" />
                                         </button>
@@ -2115,7 +2115,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     <button
                                         type="button"
                                         onClick={() => { setOpenAgentDrawer('none'); setShowAgentPanel(false); }}
-                                        className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 active:bg-zinc-700 transition-colors"
+                                        className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200 active:bg-slate-300 transition-colors"
                                         aria-label="Close agent panel"
                                     >
                                         <X className="h-5 w-5 md:h-4 md:w-4" />
@@ -2124,7 +2124,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             </div>
 
                             {/* Compact Mode / Settings Strip with Overlay Drawers */}
-                            <div className="relative border-b border-zinc-800 bg-zinc-900/95 shrink-0 z-20">
+                            <div className="relative border-b border-slate-200 bg-white/95 shrink-0 z-20">
                                 <TaskControls
                                     value={settings}
                                     update={setSettings}
@@ -2145,7 +2145,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             className="fixed inset-0 top-14 bg-black/40 z-10 md:hidden"
                                             onClick={() => setOpenAgentDrawer('none')}
                                         />
-                                        <div className="relative z-20 border-t border-zinc-800 bg-zinc-900 max-h-[65dvh] overflow-y-auto touch-scroll shadow-2xl">
+                                        <div className="relative z-20 border-t border-slate-200 bg-white max-h-[65dvh] overflow-y-auto touch-scroll shadow-2xl">
                                             <AgentConnections
                                                 hideTrigger
                                                 open
@@ -2167,13 +2167,13 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             </div>
 
                             {!settings.context && (
-                                <div className="px-3 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-200 flex items-center justify-between shrink-0">
+                                <div className="px-3 py-1.5 bg-blue-600/10 border-b border-blue-600/20 text-[11px] text-blue-600 flex items-center justify-between shrink-0">
                                     <span>Repository context is off</span>
                                     <button
                                         type="button"
                                         disabled={agentLoading}
                                         onClick={() => { setSettings(prev => ({ ...prev, context: true })); setAgentMessages([]); }}
-                                        className="font-semibold underline hover:text-amber-100"
+                                        className="font-semibold underline hover:text-blue-600"
                                     >
                                         Enable
                                     </button>
@@ -2184,25 +2184,25 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 <button
                                     type="button"
                                     onClick={() => setOpenAgentDrawer('provider')}
-                                    className="flex items-center gap-2 mx-3 mt-2.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 hover:bg-amber-500/15 active:bg-amber-500/20 transition-colors shrink-0 text-left"
+                                    className="flex items-center gap-2 mx-3 mt-2.5 px-3 py-2.5 rounded-xl bg-blue-600/10 border border-blue-600/25 text-xs text-blue-600 hover:bg-blue-600/15 active:bg-blue-600/20 transition-colors shrink-0 text-left"
                                 >
-                                    <KeyRound className="h-4 w-4 shrink-0 text-amber-300" />
+                                    <KeyRound className="h-4 w-4 shrink-0 text-blue-600" />
                                     <span className="flex-1 min-w-0">Connect <strong>{providers[connection.id].name}</strong> to start chatting</span>
                                     <ChevronRight className="h-4 w-4 shrink-0" />
                                 </button>
                             )}
 
                             {memoryError && (
-                                <p className="text-xs px-3 py-1.5 bg-amber-500/10 text-amber-300 border-b border-amber-500/20 shrink-0">{memoryError}</p>
+                                <p className="text-xs px-3 py-1.5 bg-blue-600/10 text-blue-600 border-b border-blue-600/20 shrink-0">{memoryError}</p>
                             )}
 
                             {undoAvailable && !agentLoading && (
-                                <div className="flex items-center justify-between px-3 py-2 bg-amber-500/10 border-b border-amber-500/25 shrink-0">
-                                    <span className="text-xs text-amber-200">Edits applied in drafts</span>
+                                <div className="flex items-center justify-between px-3 py-2 bg-blue-600/10 border-b border-blue-600/25 shrink-0">
+                                    <span className="text-xs text-blue-600">Edits applied in drafts</span>
                                     <button
                                         type="button"
                                         onClick={undoTask}
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 border border-amber-500/30 transition-colors"
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600/20 text-blue-600 hover:bg-blue-600/30 border border-blue-600/30 transition-colors"
                                     >
                                         <Undo2 className="h-3.5 w-3.5" />
                                         Undo
@@ -2215,10 +2215,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 {agentMessages.length === 0 && (
                                     <div className="flex flex-col items-center justify-center min-h-full text-center px-3 py-6">
                                         <div className="p-3.5 rounded-2xl bg-purple-500/15 border border-purple-500/20 mb-3.5">
-                                            <Sparkles className="h-8 w-8 text-purple-300" />
+                                            <Sparkles className="h-8 w-8 text-purple-700" />
                                         </div>
-                                        <p className="text-base font-semibold text-white mb-1.5">What should we build?</p>
-                                        <p className="text-xs text-zinc-400 max-w-[280px] leading-relaxed mb-5">
+                                        <p className="text-base font-semibold text-slate-900 mb-1.5">What should we build?</p>
+                                        <p className="text-xs text-slate-600 max-w-[280px] leading-relaxed mb-5">
                                             {!settings.context
                                                 ? 'Context is off. No files or tools will be shared.'
                                                 : settings.mode === 'agent'
@@ -2238,7 +2238,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     key={prompt}
                                                     type="button"
                                                     onClick={() => setAgentInput(prompt)}
-                                                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-zinc-800/70 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700/70 text-xs text-zinc-200 transition-colors truncate"
+                                                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-100/70 hover:bg-slate-200 active:bg-slate-300 border border-slate-300/70 text-xs text-slate-800 transition-colors truncate"
                                                 >
                                                     {prompt}
                                                 </button>
@@ -2249,7 +2249,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {agentMessages.map((msg, idx) => (
                                     <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`${msg.role === 'user' ? 'max-w-[88%] rounded-2xl rounded-br-md bg-purple-600/25 text-purple-50 border border-purple-500/30' : 'w-full rounded-2xl rounded-bl-md bg-zinc-800/65 text-zinc-200 border border-zinc-700/50'} px-3.5 py-2.5 min-w-0`}>
+                                        <div className={`${msg.role === 'user' ? 'max-w-[88%] rounded-2xl rounded-br-md bg-purple-600/25 text-purple-50 border border-purple-500/30' : 'w-full rounded-2xl rounded-bl-md bg-slate-100/65 text-slate-800 border border-slate-300/50'} px-3.5 py-2.5 min-w-0`}>
                                             {msg.role === 'user' ? (
                                                 <div className="whitespace-pre-wrap break-words text-[13.5px] sm:text-sm leading-relaxed">{msg.content}</div>
                                             ) : (
@@ -2257,11 +2257,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             )}
 
                                             {!!msg.activity?.length && (
-                                                <details className="text-[11px] text-zinc-400 mt-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/80 overflow-hidden">
-                                                    <summary className="cursor-pointer px-2.5 py-1.5 select-none hover:text-zinc-200">
+                                                <details className="text-[11px] text-slate-600 mt-2.5 rounded-xl bg-slate-50/60 border border-slate-200/80 overflow-hidden">
+                                                    <summary className="cursor-pointer px-2.5 py-1.5 select-none hover:text-slate-800">
                                                         Activity · {msg.activity.length} steps
                                                     </summary>
-                                                    <pre className="px-2.5 pb-2 pt-1 whitespace-pre-wrap break-all max-h-48 overflow-auto touch-scroll text-zinc-400 font-mono text-[11px]">{msg.activity.join('\n')}</pre>
+                                                    <pre className="px-2.5 pb-2 pt-1 whitespace-pre-wrap break-all max-h-48 overflow-auto touch-scroll text-slate-600 font-mono text-[11px]">{msg.activity.join('\n')}</pre>
                                                 </details>
                                             )}
 
@@ -2269,21 +2269,21 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             {msg.fileChanges && msg.fileChanges.length > 0 && (
                                                 <div className="mt-2.5 space-y-2">
                                                     {msg.fileChanges.map((fc, fi) => (
-                                                        <div key={fi} className="bg-zinc-900/90 border border-zinc-700/70 rounded-xl overflow-hidden min-w-0">
-                                                            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-800/60">
+                                                        <div key={fi} className="bg-white/90 border border-slate-300/70 rounded-xl overflow-hidden min-w-0">
+                                                            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-100/60">
                                                                 <div className="flex items-center gap-1.5 text-xs min-w-0 flex-1">
                                                                     {fc.action === 'create' ? (
-                                                                        <FilePlus className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                                                        <FilePlus className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                                                                     ) : (
-                                                                        <FileEdit className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                                                                        <FileEdit className="h-3.5 w-3.5 text-blue-600 shrink-0" />
                                                                     )}
-                                                                    <span className="font-mono text-zinc-200 truncate">{fc.path}</span>
+                                                                    <span className="font-mono text-slate-800 truncate">{fc.path}</span>
                                                                 </div>
                                                                 <button
                                                                     type="button"
                                                                     disabled={agentLoading}
                                                                     onClick={() => openDraft(fc)}
-                                                                    className="shrink-0 flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-purple-600/20 text-purple-200 rounded-lg border border-purple-500/30 hover:bg-purple-600/30 active:bg-purple-600/40 transition-colors"
+                                                                    className="shrink-0 flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-purple-600/20 text-purple-700 rounded-lg border border-purple-500/30 hover:bg-purple-600/30 active:bg-purple-600/40 transition-colors"
                                                                 >
                                                                     <Check className="h-3 w-3" />
                                                                     Open
@@ -2300,9 +2300,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     <button
                                                         type="button"
                                                         onClick={() => copyAssistantReply(msg.content, idx)}
-                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700/50 transition-colors"
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-slate-600 hover:text-slate-800 hover:bg-slate-300/50 transition-colors"
                                                     >
-                                                        {copiedReplyIdx === idx ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                                                        {copiedReplyIdx === idx ? <Check className="h-3 w-3 text-emerald-700" /> : <Copy className="h-3 w-3" />}
                                                         <span>{copiedReplyIdx === idx ? 'Copied' : 'Copy'}</span>
                                                     </button>
                                                 </div>
@@ -2312,12 +2312,12 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 ))}
 
                                 {agentLoading && (
-                                    <div className="rounded-2xl border border-purple-500/25 bg-zinc-950/80 p-3.5 text-xs text-zinc-400 space-y-2" role="status">
+                                    <div className="rounded-2xl border border-purple-500/25 bg-slate-50/80 p-3.5 text-xs text-slate-600 space-y-2" role="status">
                                         {activity.slice(-4, -1).map((line, i) => (
-                                            <p key={i} className="truncate font-mono text-[11px] text-zinc-500">{line}</p>
+                                            <p key={i} className="truncate font-mono text-[11px] text-slate-500">{line}</p>
                                         ))}
-                                        <div className="flex items-center gap-2 text-purple-200 font-medium">
-                                            <Loader2 className="h-4 w-4 animate-spin shrink-0 text-purple-400" />
+                                        <div className="flex items-center gap-2 text-purple-700 font-medium">
+                                            <Loader2 className="h-4 w-4 animate-spin shrink-0 text-purple-700" />
                                             <span className="truncate flex-1">{agentStatus}</span>
                                         </div>
                                     </div>
@@ -2325,7 +2325,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             </div>
 
                             {/* Thumb-Friendly Sticky Composer */}
-                            <div className="flex flex-col border-t border-zinc-800 bg-zinc-900 pb-safe shrink-0">
+                            <div className="flex flex-col border-t border-slate-200 bg-white pb-safe shrink-0">
                                 {(selectedFile || modifiedFiles.size > 0) && (
                                     <div className="flex items-center gap-1.5 px-3 pt-2 overflow-x-auto scrollbar-none">
                                         {selectedFile && settings.context && (
@@ -2333,9 +2333,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 type="button"
                                                 disabled={agentLoading}
                                                 onClick={() => askAgentAboutFile(selectedFile.path)}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-300 hover:text-white active:bg-zinc-700 shrink-0 max-w-[200px]"
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 text-[11px] text-slate-700 hover:text-slate-900 active:bg-slate-300 shrink-0 max-w-[200px]"
                                             >
-                                                <AtSign className="h-3 w-3 text-purple-400 shrink-0" />
+                                                <AtSign className="h-3 w-3 text-purple-700 shrink-0" />
                                                 <span className="truncate">{selectedFile.name}</span>
                                             </button>
                                         )}
@@ -2344,16 +2344,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 <button
                                                     type="button"
                                                     onClick={() => openDiffViewer()}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 shrink-0"
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 text-[11px] font-medium text-slate-800 hover:bg-slate-300 shrink-0"
                                                 >
-                                                    <FileDiff className="h-3 w-3 shrink-0 text-amber-400" />
+                                                    <FileDiff className="h-3 w-3 shrink-0 text-blue-600" />
                                                     <span>Diff {modifiedFiles.size}</span>
                                                 </button>
                                                 <button
                                                     type="button"
                                                     disabled={agentLoading}
                                                     onClick={handleOpenCommitModal}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 shrink-0"
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600/15 border border-blue-600/30 text-[11px] font-medium text-blue-600 hover:bg-blue-600/25 shrink-0"
                                                 >
                                                     <GitCommit className="h-3 w-3 shrink-0" />
                                                     <span>Push {modifiedFiles.size}</span>
@@ -2374,7 +2374,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 handleSendAgentMessage();
                                             }
                                         }}
-                                        className="min-w-0 flex-1 min-h-[44px] max-h-36 resize-none bg-zinc-800/90 border border-zinc-700 rounded-2xl px-3.5 py-2.5 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-purple-500/60 focus:ring-1 focus:ring-purple-500/30 transition-colors leading-snug"
+                                        className="min-w-0 flex-1 min-h-[44px] max-h-36 resize-none bg-slate-100/90 border border-slate-300 rounded-2xl px-3.5 py-2.5 text-base md:text-sm text-slate-900 placeholder-slate-500 outline-none focus:border-purple-500/60 focus:ring-1 focus:ring-purple-500/30 transition-colors leading-snug"
                                         maxLength={48000}
                                         placeholder={ready(connection) ? "Ask or describe a change…" : "Connect a provider above…"}
                                         disabled={agentLoading || chatLoading}
@@ -2384,7 +2384,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             type="button"
                                             aria-label="Stop agent"
                                             onClick={() => activeRequest.current?.abort()}
-                                            className="h-11 w-11 shrink-0 flex items-center justify-center rounded-2xl bg-red-500/20 border border-red-500/30 text-red-300 hover:bg-red-500/30 active:bg-red-500/40 transition-colors"
+                                            className="h-11 w-11 shrink-0 flex items-center justify-center rounded-2xl bg-red-500/20 border border-red-500/30 text-red-700 hover:bg-red-500/30 active:bg-red-500/40 transition-colors"
                                         >
                                             <Square className="h-4 w-4 fill-current" />
                                         </button>
@@ -2408,17 +2408,17 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                 {/* Mobile Bottom Navigation Bar */}
                 <nav
                     aria-label="IDE navigation"
-                    className="md:hidden grid grid-cols-5 bg-zinc-900/95 border-t border-zinc-800 shrink-0 pb-safe-sm z-30"
+                    className="md:hidden grid grid-cols-5 bg-white/95 border-t border-slate-200 shrink-0 pb-safe-sm z-30"
                 >
                     <button
                         type="button"
                         onClick={() => { setShowAgentPanel(false); setShowMobileMenu(false); setShowSidebar(true); }}
-                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showSidebar ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showSidebar ? 'text-blue-600' : 'text-slate-600 active:text-slate-800'}`}
                     >
                         <Folder className="h-5 w-5" />
                         <span>Files</span>
                         {modifiedFiles.size > 0 && (
-                            <span className="absolute top-1.5 right-[26%] min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-zinc-950 text-[9px] font-bold flex items-center justify-center">
+                            <span className="absolute top-1.5 right-[26%] min-w-[16px] h-4 px-1 rounded-full bg-blue-700 text-white text-[9px] font-bold flex items-center justify-center">
                                 {modifiedFiles.size}
                             </span>
                         )}
@@ -2426,18 +2426,18 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                     <button
                         type="button"
                         onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setBottomPanel(null); setShowMobileMenu(false); }}
-                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && !bottomPanel ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && !bottomPanel ? 'text-blue-600' : 'text-slate-600 active:text-slate-800'}`}
                     >
                         <Code2 className="h-5 w-5" />
                         <span>Code</span>
                         {selectedFile && modifiedFiles.has(selectedFile.path) && (
-                            <span className="absolute top-2 right-[30%] h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            <span className="absolute top-2 right-[30%] h-1.5 w-1.5 rounded-full bg-blue-600" />
                         )}
                     </button>
                     <button
                         type="button"
                         onClick={() => { setShowSidebar(false); setShowMobileMenu(false); setShowAgentPanel(true); }}
-                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showAgentPanel ? 'text-purple-400' : 'text-purple-300/80 active:text-purple-300'}`}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${showAgentPanel ? 'text-purple-700' : 'text-purple-700/80 active:text-purple-700'}`}
                     >
                         <Bot className="h-5 w-5" />
                         <span>Agent</span>
@@ -2448,7 +2448,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                     <button
                         type="button"
                         onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setShowMobileMenu(false); setBottomPanel('terminal'); setTimeout(() => fitAddonRef.current?.fit(), 100); }}
-                        className={`flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'terminal' ? 'text-amber-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                        className={`flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'terminal' ? 'text-blue-600' : 'text-slate-600 active:text-slate-800'}`}
                     >
                         <Terminal className="h-5 w-5" />
                         <span>Term</span>
@@ -2456,7 +2456,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                     <button
                         type="button"
                         onClick={() => { setShowSidebar(false); setShowAgentPanel(false); setShowMobileMenu(false); setBottomPanel('preview'); }}
-                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'preview' ? 'text-emerald-400' : 'text-zinc-400 active:text-zinc-200'}`}
+                        className={`relative flex flex-col items-center justify-center gap-1 py-2 min-h-[54px] text-[10px] font-medium transition-colors ${!showSidebar && !showAgentPanel && bottomPanel === 'preview' ? 'text-emerald-700' : 'text-slate-600 active:text-slate-800'}`}
                     >
                         <Eye className="h-5 w-5" />
                         <span>Preview</span>
@@ -2471,16 +2471,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             {
                 showCommitModal && (
                     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-                        <div className="bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto touch-scroll pb-safe sm:pb-0">
+                        <div className="bg-white border border-slate-300 rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto touch-scroll pb-safe sm:pb-0">
                             {/* Modal Header */}
-                            <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+                            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
                                 <div className="flex items-center gap-2">
-                                    <GitCommit className="h-5 w-5 text-amber-400" />
-                                    <h3 className="text-lg font-semibold text-white">Commit & Push</h3>
+                                    <GitCommit className="h-5 w-5 text-blue-600" />
+                                    <h3 className="text-lg font-semibold text-slate-900">Commit & Push</h3>
                                 </div>
                                 <button
                                     disabled={isCommitting} onClick={() => { setGithubToken(''); setShowCommitModal(false); }}
-                                    className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
+                                    className="p-1 rounded-md hover:bg-slate-200 text-slate-600 hover:text-slate-800 transition-colors"
                                 >
                                     <X className="h-5 w-5" />
                                 </button>
@@ -2489,17 +2489,17 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             {/* Modal Body */}
                             <div className="px-5 py-4 space-y-4">
                                 {/* Repo & Branch info */}
-                                <div className="flex items-center gap-2 text-sm text-zinc-400 bg-zinc-800/50 rounded-lg px-3 py-2">
-                                    <GitBranch className="h-4 w-4 text-amber-500" />
-                                    <span className="text-zinc-500">{repoInfo.owner}/</span>
-                                    <span className="text-white font-medium">{repoInfo.repo}</span>
-                                    <span className="text-zinc-600 mx-1">→</span>
-                                    <span className="text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded text-xs">{repoInfo.branch}</span>
+                                <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-100/50 rounded-lg px-3 py-2">
+                                    <GitBranch className="h-4 w-4 text-blue-600" />
+                                    <span className="text-slate-500">{repoInfo.owner}/</span>
+                                    <span className="text-slate-900 font-medium">{repoInfo.repo}</span>
+                                    <span className="text-slate-500 mx-1">→</span>
+                                    <span className="text-blue-600 bg-blue-600/10 px-2 py-0.5 rounded text-xs">{repoInfo.branch}</span>
                                 </div>
 
                                 {modifiedFiles.size > 0 && (
                                     <div className="space-y-2">
-                                        <div className="flex items-center justify-between text-xs text-zinc-300">
+                                        <div className="flex items-center justify-between text-xs text-slate-700">
                                             <span className="font-medium">
                                                 Files to commit ({commitSelected.size}/{modifiedFiles.size})
                                             </span>
@@ -2512,7 +2512,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                         setCommitSelected(all);
                                                         setCommitMessage(all.size === 1 ? 'Update ' + [...all][0] : `Update ${all.size} files`);
                                                     }}
-                                                    className="text-[11px] text-amber-400 hover:underline"
+                                                    className="text-[11px] text-blue-600 hover:underline"
                                                 >
                                                     All
                                                 </button>
@@ -2520,20 +2520,20 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                     type="button"
                                                     disabled={isCommitting}
                                                     onClick={() => setCommitSelected(new Set())}
-                                                    className="text-[11px] text-zinc-400 hover:underline"
+                                                    className="text-[11px] text-slate-600 hover:underline"
                                                 >
                                                     None
                                                 </button>
                                             </div>
                                         </div>
-                                        <div className="max-h-44 overflow-y-auto touch-scroll rounded-xl border border-zinc-800 bg-zinc-950/60 divide-y divide-zinc-800/70">
+                                        <div className="max-h-44 overflow-y-auto touch-scroll rounded-xl border border-slate-200 bg-slate-50/60 divide-y divide-slate-200/70">
                                             {[...modifiedFiles].map(filePath => {
                                                 const checked = commitSelected.has(filePath);
                                                 return (
                                                     <div key={filePath} className="flex items-center gap-2 px-3 py-2 text-xs">
                                                         <input
                                                             type="checkbox"
-                                                            className="h-4 w-4 rounded accent-amber-500 shrink-0"
+                                                            className="h-4 w-4 rounded accent-blue-600 shrink-0"
                                                             disabled={isCommitting}
                                                             checked={checked}
                                                             onChange={() => {
@@ -2543,11 +2543,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                                 setCommitSelected(next);
                                                             }}
                                                         />
-                                                        <span className="font-mono text-zinc-200 truncate flex-1 min-w-0">{filePath}</span>
+                                                        <span className="font-mono text-slate-800 truncate flex-1 min-w-0">{filePath}</span>
                                                         <button
                                                             type="button"
                                                             onClick={() => openDiffViewer(filePath)}
-                                                            className="px-2 py-1 rounded text-[11px] text-amber-300 hover:bg-amber-500/15 shrink-0"
+                                                            className="px-2 py-1 rounded text-[11px] text-blue-600 hover:bg-blue-600/15 shrink-0"
                                                         >
                                                             Diff
                                                         </button>
@@ -2557,7 +2557,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                             onClick={() => {
                                                                 if (window.confirm(`Revert changes to "${filePath}"?`)) revertFile(filePath);
                                                             }}
-                                                            className="p-1 text-zinc-500 hover:text-red-300 shrink-0"
+                                                            className="p-1 text-slate-500 hover:text-red-700 shrink-0"
                                                             title="Revert file"
                                                         >
                                                             <RotateCcw className="h-3.5 w-3.5" />
@@ -2567,7 +2567,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                             })}
                                         </div>
                                         {commitSelected.size > 1 && (
-                                            <p className="text-[11px] text-emerald-400/90">
+                                            <p className="text-[11px] text-emerald-700/90">
                                                 All {commitSelected.size} selected files will be pushed in one atomic commit.
                                             </p>
                                         )}
@@ -2576,7 +2576,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {/* Commit Message */}
                                 <div>
-                                    <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 mb-1.5">
+                                    <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-1.5">
                                         <MessageSquare className="h-3.5 w-3.5" />
                                         Commit Message
                                     </label>
@@ -2584,7 +2584,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         type="text"
                                         value={commitMessage}
                                         onChange={(e) => setCommitMessage(e.target.value)}
-                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors"
+                                        className="w-full bg-slate-100 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-500 outline-none focus:border-blue-600/50 focus:ring-1 focus:ring-blue-600/20 transition-colors"
                                         placeholder="Describe your changes..."
                                         autoFocus
                                     />
@@ -2592,7 +2592,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {/* GitHub Token */}
                                 <div>
-                                    <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 mb-1.5">
+                                    <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-1.5">
                                         <Key className="h-3.5 w-3.5" />
                                         GitHub Personal Access Token
                                     </label>
@@ -2600,16 +2600,16 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         type="password"
                                         value={githubToken}
                                         onChange={(e) => setGithubToken(e.target.value)}
-                                        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 transition-colors font-mono"
+                                        className="w-full bg-slate-100 border border-slate-300 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-500 outline-none focus:border-blue-600/50 focus:ring-1 focus:ring-blue-600/20 transition-colors font-mono"
                                         placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
                                     />
-                                    <p className="text-[11px] text-zinc-600 mt-1">
-                                        Needs <span className="text-amber-500/70">repo</span> scope. Sent through the Code Dock backend only for your push.
+                                    <p className="text-[11px] text-slate-500 mt-1">
+                                        Needs <span className="text-blue-600/70">repo</span> scope. Sent through the Code Dock backend only for your push.
                                         <a
                                             href="https://github.com/settings/tokens/new?scopes=repo&description=Code%20Dock%20IDE"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="text-amber-500/70 hover:text-amber-400 ml-1 underline"
+                                            className="text-blue-600/70 hover:text-blue-600 ml-1 underline"
                                         >
                                             Create token →
                                         </a>
@@ -2618,7 +2618,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {/* Error */}
                                 {commitError && (
-                                    <div className="flex items-start gap-2 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+                                    <div className="flex items-start gap-2 text-sm text-red-700 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
                                         <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
                                         <span>{commitError}</span>
                                     </div>
@@ -2626,7 +2626,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                                 {/* Success */}
                                 {commitSuccess && (
-                                    <div className="flex items-center justify-between gap-2 text-sm text-green-400 bg-green-500/10 border border-green-500/20 rounded-xl px-3 py-2">
+                                    <div className="flex items-center justify-between gap-2 text-sm text-green-700 bg-green-500/10 border border-green-500/20 rounded-xl px-3 py-2">
                                         <span className="flex items-center gap-2 min-w-0">
                                             <Check className="h-4 w-4 shrink-0" />
                                             <span className="truncate">{commitSuccess}</span>
@@ -2636,7 +2636,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                                 href={commitUrl}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="text-xs underline text-emerald-300 shrink-0"
+                                                className="text-xs underline text-emerald-700 shrink-0"
                                             >
                                                 View →
                                             </a>
@@ -2646,10 +2646,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                             </div>
 
                             {/* Modal Footer */}
-                            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-zinc-900/50">
+                            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-white/50">
                                 <button
                                     onClick={() => { setGithubToken(''); setShowCommitModal(false); }}
-                                    className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 rounded-lg hover:bg-zinc-800 transition-colors"
+                                    className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 rounded-lg hover:bg-slate-200 transition-colors"
                                     disabled={isCommitting}
                                 >
                                     Cancel
@@ -2657,7 +2657,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                 <button
                                     onClick={handleCommit}
                                     disabled={!commitSelected.size || isCommitting || !commitMessage.trim() || !githubToken.trim()}
-                                    className="flex items-center gap-2 px-4 py-2 text-sm bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className="flex items-center gap-2 px-4 py-2 text-sm bg-blue-700 text-white rounded-lg hover:bg-blue-600 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     {isCommitting ? (
                                         <>
@@ -2700,21 +2700,21 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             {/* Save Container Modal */}
             {showSaveModal && (
                 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
+                    <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
                         {/* Modal Header */}
-                        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 bg-emerald-500/20 rounded-lg">
-                                    <Save className="h-5 w-5 text-emerald-400" />
+                                    <Save className="h-5 w-5 text-emerald-700" />
                                 </div>
                                 <div>
-                                    <h3 className="text-lg font-semibold text-white">Save Container</h3>
-                                    <p className="text-xs text-zinc-500">Set a password to save and manage this sandbox</p>
+                                    <h3 className="text-lg font-semibold text-slate-900">Save Container</h3>
+                                    <p className="text-xs text-slate-500">Set a password to save and manage this sandbox</p>
                                 </div>
                             </div>
                             <button
                                 onClick={() => { setShowSaveModal(false); setSaveError(''); setSavePassword(''); }}
-                                className="text-zinc-500 hover:text-zinc-300 transition-colors"
+                                className="text-slate-500 hover:text-slate-700 transition-colors"
                             >
                                 <X className="h-5 w-5" />
                             </button>
@@ -2722,11 +2722,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                         {/* Modal Body */}
                         <div className="p-5 space-y-4">
-                            <p className="text-sm text-zinc-400">
+                            <p className="text-sm text-slate-600">
                                 Save the imported snapshot with a password. Drafts stay in this browser tab. Push edits to GitHub to keep them across devices.
                             </p>
                             <div>
-                                <label className="block text-sm font-medium text-zinc-300 mb-2">
+                                <label className="block text-sm font-medium text-slate-700 mb-2">
                                     <Lock className="h-4 w-4 inline mr-1" />
                                     Password (min 4 characters)
                                 </label>
@@ -2735,12 +2735,12 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     value={savePassword}
                                     onChange={(e) => setSavePassword(e.target.value)}
                                     placeholder="Enter password..."
-                                    className="w-full px-3 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                                    className="w-full px-3 py-2.5 bg-slate-100 border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                                     autoFocus
                                 />
                             </div>
                             {saveError && (
-                                <div className="flex items-center gap-2 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+                                <div className="flex items-center gap-2 text-sm text-red-700 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
                                     <AlertCircle className="h-4 w-4" />
                                     <span>{saveError}</span>
                                 </div>
@@ -2748,10 +2748,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                         </div>
 
                         {/* Modal Footer */}
-                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-zinc-900/50">
+                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-white/50">
                             <button
                                 onClick={() => { setShowSaveModal(false); setSaveError(''); setSavePassword(''); }}
-                                className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 rounded-lg hover:bg-zinc-800 transition-colors"
+                                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 rounded-lg hover:bg-slate-200 transition-colors"
                                 disabled={isSaving}
                             >
                                 Cancel
@@ -2781,21 +2781,21 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
             {/* Delete Container Modal */}
             {showDeleteModal && (
                 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
+                    <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl max-w-md w-full overflow-hidden pb-safe sm:pb-0">
                         {/* Modal Header */}
-                        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 bg-red-500/20 rounded-lg">
-                                    <Trash2 className="h-5 w-5 text-red-400" />
+                                    <Trash2 className="h-5 w-5 text-red-700" />
                                 </div>
                                 <div>
-                                    <h3 className="text-lg font-semibold text-white">Delete Container</h3>
-                                    <p className="text-xs text-zinc-500">This action cannot be undone</p>
+                                    <h3 className="text-lg font-semibold text-slate-900">Delete Container</h3>
+                                    <p className="text-xs text-slate-500">This action cannot be undone</p>
                                 </div>
                             </div>
                             <button
                                 onClick={() => { setShowDeleteModal(false); setDeleteError(''); setDeletePassword(''); }}
-                                className="text-zinc-500 hover:text-zinc-300 transition-colors"
+                                className="text-slate-500 hover:text-slate-700 transition-colors"
                             >
                                 <X className="h-5 w-5" />
                             </button>
@@ -2803,11 +2803,11 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
 
                         {/* Modal Body */}
                         <div className="p-5 space-y-4">
-                            <p className="text-sm text-zinc-400">
+                            <p className="text-sm text-slate-600">
                                 Enter the password you used when saving this container to delete it permanently.
                             </p>
                             <div>
-                                <label className="block text-sm font-medium text-zinc-300 mb-2">
+                                <label className="block text-sm font-medium text-slate-700 mb-2">
                                     <Lock className="h-4 w-4 inline mr-1" />
                                     Container Password
                                 </label>
@@ -2816,12 +2816,12 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     value={deletePassword}
                                     onChange={(e) => setDeletePassword(e.target.value)}
                                     placeholder="Enter password..."
-                                    className="w-full px-3 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                                    className="w-full px-3 py-2.5 bg-slate-100 border border-slate-300 rounded-xl text-base sm:text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
                                     autoFocus
                                 />
                             </div>
                             {deleteError && (
-                                <div className="flex items-center gap-2 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+                                <div className="flex items-center gap-2 text-sm text-red-700 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
                                     <AlertCircle className="h-4 w-4" />
                                     <span>{deleteError}</span>
                                 </div>
@@ -2829,10 +2829,10 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                         </div>
 
                         {/* Modal Footer */}
-                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-zinc-900/50">
+                        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-white/50">
                             <button
                                 onClick={() => { setShowDeleteModal(false); setDeleteError(''); setDeletePassword(''); }}
-                                className="px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 rounded-lg hover:bg-zinc-800 transition-colors"
+                                className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800 rounded-lg hover:bg-slate-200 transition-colors"
                                 disabled={isDeleting}
                             >
                                 Cancel

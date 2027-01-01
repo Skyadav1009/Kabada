@@ -40,7 +40,7 @@ app.use(cors({
   ],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Container-Access', 'X-Super-Admin-Token']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Container-Access', 'X-Super-Admin-Token', 'X-Workspace-Session']
 }));
 // Repository context and draft batches can exceed Express's 100 KB default.
 app.use('/api/agent', express.json({ limit: '3mb' }));
@@ -99,6 +99,10 @@ io.on('connection', (socket) => {
 app.set('io', io);
 
 // API Routes
+const account = require('./routes/account');
+app.use('/api', account.identify);
+app.use('/api/account', account.router);
+app.use(['/api/github', '/api/agent', '/api/sandbox'], account.signedIn);
 app.use('/api/containers', containerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/github', githubRoutes);

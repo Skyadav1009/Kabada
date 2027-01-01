@@ -27,24 +27,24 @@ export const useToast = (): ToastContextValue => {
 
 const toastStyles: Record<ToastType, { bg: string; border: string; icon: React.ReactNode }> = {
     success: {
-        bg: 'bg-emerald-900/90',
+        bg: 'bg-emerald-100/90',
         border: 'border-emerald-500/50',
-        icon: <Check className="h-5 w-5 text-emerald-400" />,
+        icon: <Check className="h-5 w-5 text-emerald-700" />,
     },
     error: {
-        bg: 'bg-red-900/90',
+        bg: 'bg-red-100/90',
         border: 'border-red-500/50',
-        icon: <X className="h-5 w-5 text-red-400" />,
+        icon: <X className="h-5 w-5 text-red-700" />,
     },
     info: {
-        bg: 'bg-blue-900/90',
+        bg: 'bg-blue-100/90',
         border: 'border-blue-500/50',
-        icon: <Info className="h-5 w-5 text-blue-400" />,
+        icon: <Info className="h-5 w-5 text-blue-700" />,
     },
     warning: {
-        bg: 'bg-amber-900/90',
-        border: 'border-amber-500/50',
-        icon: <AlertTriangle className="h-5 w-5 text-amber-400" />,
+        bg: 'bg-orange-50',
+        border: 'border-blue-600/50',
+        icon: <AlertTriangle className="h-5 w-5 text-blue-600" />,
     },
 };
 
@@ -68,10 +68,10 @@ const ToastItem: React.FC<{ toast: Toast; onRemove: (id: string) => void }> = ({
             style={{ animation: isExiting ? undefined : 'slideInRight 0.3s ease-out' }}
         >
             <div className="flex-shrink-0">{style.icon}</div>
-            <p className="text-sm text-white font-medium flex-1">{toast.message}</p>
+            <p className="text-sm text-slate-900 font-medium flex-1">{toast.message}</p>
             <button
                 onClick={() => onRemove(toast.id)}
-                className="flex-shrink-0 text-zinc-400 hover:text-white transition-colors"
+                className="flex-shrink-0 text-slate-600 hover:text-slate-900 transition-colors"
             >
                 <X className="h-4 w-4" />
             </button>

@@ -21,8 +21,8 @@ const groups = [
     ['On this device', 'chrome', 'webllm', 'ollama'],
     ['Personal account or API key', 'openrouter', 'zai', 'groq', 'google', 'nvidia', 'cloudflare', 'vercel', 'cohere', 'cerebras', 'puter', 'openai'],
 ];
-const input = 'w-full rounded-xl bg-zinc-950 text-zinc-100 border border-zinc-700 px-3 py-2.5 text-base md:text-xs outline-none focus:border-purple-400 focus:ring-1 focus:ring-purple-500/30 transition-colors';
-const button = 'rounded-xl px-3.5 py-2.5 md:py-2 text-xs font-medium bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 disabled:opacity-45 text-zinc-100 transition-colors border border-zinc-700/70';
+const input = 'w-full rounded-xl bg-slate-50 text-slate-800 border border-slate-300 px-3 py-2.5 text-base md:text-xs outline-none focus:border-purple-400 focus:ring-1 focus:ring-purple-500/30 transition-colors';
+const button = 'rounded-xl px-3.5 py-2.5 md:py-2 text-xs font-medium bg-slate-100 hover:bg-slate-300 active:bg-slate-300 disabled:opacity-45 text-slate-800 transition-colors border border-slate-300/70';
 
 export default function AgentConnections({
     value,
@@ -116,24 +116,24 @@ export default function AgentConnections({
     };
 
     return (
-        <div className={hideTrigger ? '' : 'border-b border-zinc-800/80 text-xs text-zinc-400 shrink-0'}>
+        <div className={hideTrigger ? '' : 'border-b border-slate-200/80 text-xs text-slate-600 shrink-0'}>
             {!hideTrigger && (
                 <button
                     type="button"
-                    className="flex items-center px-3 py-2.5 gap-2 w-full hover:bg-zinc-800/70 active:bg-zinc-800 transition-colors"
+                    className="flex items-center px-3 py-2.5 gap-2 w-full hover:bg-slate-200/70 active:bg-slate-200 transition-colors"
                     onClick={() => setOpen(!open)}
                     aria-expanded={open}
                 >
                     <span
                         className={`h-2 w-2 rounded-full shrink-0 ${
-                            value.restoring ? 'bg-amber-400 animate-pulse'
+                            value.restoring ? 'bg-blue-600 animate-pulse'
                                 : isReady ? 'bg-emerald-400'
-                                : 'bg-amber-500/80'
+                                : 'bg-blue-600/80'
                         }`}
                     />
-                    <KeyRound size={14} className="text-purple-400 shrink-0" />
-                    <span className="text-zinc-100 shrink-0 font-medium">{p.name}</span>
-                    <span className="truncate ml-auto text-zinc-400">
+                    <KeyRound size={14} className="text-purple-700 shrink-0" />
+                    <span className="text-slate-800 shrink-0 font-medium">{p.name}</span>
+                    <span className="truncate ml-auto text-slate-600">
                         {value.restoring ? 'Restoring…' : isReady ? model : value.remembered ? 'Review settings' : 'Connect'}
                     </span>
                     <ChevronDown size={15} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -143,17 +143,17 @@ export default function AgentConnections({
             {open && (
                 <fieldset
                     disabled={busy || saving || value.restoring}
-                    className="p-3.5 space-y-3 min-w-0 text-xs text-zinc-300"
+                    className="p-3.5 space-y-3 min-w-0 text-xs text-slate-700"
                 >
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 min-w-0">
-                            <span className={`h-2 w-2 rounded-full shrink-0 ${isReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                            <h3 className="text-sm font-semibold text-white truncate">Model &amp; Provider</h3>
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${isReady ? 'bg-emerald-400' : 'bg-blue-600'}`} />
+                            <h3 className="text-sm font-semibold text-slate-900 truncate">Model &amp; Provider</h3>
                         </div>
                         <button
                             type="button"
                             aria-label="Close provider settings"
-                            className="p-2 -mr-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                            className="p-2 -mr-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200 transition-colors"
                             onClick={() => setOpen(false)}
                         >
                             <X size={16} />
@@ -161,7 +161,7 @@ export default function AgentConnections({
                     </div>
 
                     <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">Provider</label>
+                        <label className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">Provider</label>
                         <select
                             aria-label="Agent or provider"
                             value={id}
@@ -176,13 +176,13 @@ export default function AgentConnections({
                         </select>
                     </div>
 
-                    <div className="flex items-start gap-2 rounded-xl bg-zinc-950/70 border border-zinc-800/80 p-3">
-                        <p className="leading-relaxed flex-1 text-zinc-400 text-[11px]">{p.access}</p>
+                    <div className="flex items-start gap-2 rounded-xl bg-slate-50/70 border border-slate-200/80 p-3">
+                        <p className="leading-relaxed flex-1 text-slate-600 text-[11px]">{p.access}</p>
                         <a
                             target="_blank"
                             rel="noopener noreferrer"
                             href={p.url}
-                            className="inline-flex items-center gap-1 text-purple-300 hover:text-purple-200 font-medium shrink-0 py-0.5 px-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20"
+                            className="inline-flex items-center gap-1 text-purple-700 hover:text-purple-700 font-medium shrink-0 py-0.5 px-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20"
                         >
                             {p.mode === 'key' ? 'Get key' : 'Docs'} <ExternalLink size={11} />
                         </a>
@@ -190,7 +190,7 @@ export default function AgentConnections({
 
                     {(p.models.length > 1 || p.custom) && (
                         <div className="space-y-1.5">
-                            <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">Model</label>
+                            <label className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">Model</label>
                             <select
                                 className={input}
                                 aria-label="Model"
@@ -214,14 +214,14 @@ export default function AgentConnections({
                     )}
 
                     {bridge && (
-                        <div className="space-y-2 leading-relaxed rounded-xl bg-zinc-950/70 border border-zinc-800 p-3 text-[11px] text-zinc-400">
+                        <div className="space-y-2 leading-relaxed rounded-xl bg-slate-50/70 border border-slate-200 p-3 text-[11px] text-slate-600">
                             <p>On your computer, set up the agent in a terminal. Use trusted code only.</p>
-                            <pre className="whitespace-pre-wrap break-all bg-zinc-900 p-2 rounded-lg text-zinc-200">{p.setup}</pre>
+                            <pre className="whitespace-pre-wrap break-all bg-white p-2 rounded-lg text-slate-800">{p.setup}</pre>
                             <p>
-                                <a className="text-purple-300 underline font-medium" href="/code-dock-bridge.mjs" download>Download the bridge</a>{' '}
+                                <a className="text-purple-700 underline font-medium" href="/code-dock-bridge.mjs" download>Download the bridge</a>{' '}
                                 and run it with Node 22+:
                             </p>
-                            <pre className="whitespace-pre-wrap break-all bg-zinc-900 p-2 rounded-lg text-zinc-200">node code-dock-bridge.mjs {location.origin}</pre>
+                            <pre className="whitespace-pre-wrap break-all bg-white p-2 rounded-lg text-slate-800">node code-dock-bridge.mjs {location.origin}</pre>
                         </div>
                     )}
 
@@ -238,7 +238,7 @@ export default function AgentConnections({
                     )}
 
                     {error && (
-                        <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-500/10 border border-red-500/25 px-3 py-2 text-red-300 text-xs">
+                        <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-500/10 border border-red-500/25 px-3 py-2 text-red-700 text-xs">
                             <AlertCircle size={14} className="shrink-0 mt-0.5" />
                             <span>{error}</span>
                         </div>
@@ -246,7 +246,7 @@ export default function AgentConnections({
 
                     {id === 'cloudflare' && (
                         <div className="space-y-1.5">
-                            <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">Account ID</label>
+                            <label className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">Account ID</label>
                             <input
                                 className={input}
                                 aria-label="Account ID"
@@ -260,7 +260,7 @@ export default function AgentConnections({
 
                     {(bridge || p.mode === 'key') && (
                         <div className="space-y-1.5">
-                            <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500">{label}</label>
+                            <label className="block text-[11px] font-medium uppercase tracking-wider text-slate-500">{label}</label>
                             <input
                                 type="password"
                                 autoComplete="off"
@@ -273,24 +273,24 @@ export default function AgentConnections({
                                 disabled={pending}
                                 onChange={e => patch({ key: e.target.value.trim(), allowBilling: false })}
                             />
-                            <p className="text-[11px] text-zinc-500 leading-relaxed">
+                            <p className="text-[11px] text-slate-500 leading-relaxed">
                                 {bridge ? 'Pairing stays local. Keep the bridge running.' : 'Keys pass through Code Dock’s backend on each request. Unsaved keys clear on reload.'}
                             </p>
                         </div>
                     )}
 
                     {(p.mode === 'key' || id === 'puter') && (value.remembered || key || value.puterConnected) && (
-                        <div className="rounded-xl bg-zinc-950/70 border border-zinc-800 px-3 py-2.5 space-y-2">
+                        <div className="rounded-xl bg-slate-50/70 border border-slate-200 px-3 py-2.5 space-y-2">
                             {value.remembered ? (
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                                    <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
                                         <CheckCircle2 size={14} /> Saved on this device
                                     </span>
                                     <button type="button" className={button} onClick={() => persist('forget')}>Forget</button>
                                 </div>
                             ) : (
                                 <>
-                                    <p className="text-[11px] text-zinc-400">Only save on a private device. Anyone using this browser profile can use it.</p>
+                                    <p className="text-[11px] text-slate-600">Only save on a private device. Anyone using this browser profile can use it.</p>
                                     <button
                                         type="button"
                                         className={`${button} w-full`}
@@ -305,10 +305,10 @@ export default function AgentConnections({
                     )}
 
                     {p.confirm && (
-                        <label className="flex gap-2.5 text-amber-200 items-start rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 cursor-pointer">
+                        <label className="flex gap-2.5 text-blue-600 items-start rounded-xl bg-blue-600/10 border border-blue-600/20 p-3 cursor-pointer">
                             <input
                                 type="checkbox"
-                                className="mt-0.5 h-4 w-4 rounded accent-amber-500 shrink-0"
+                                className="mt-0.5 h-4 w-4 rounded accent-blue-600 shrink-0"
                                 checked={value.allowBilling}
                                 onChange={e => patch({ allowBilling: e.target.checked })}
                             />
@@ -316,7 +316,7 @@ export default function AgentConnections({
                         </label>
                     )}
 
-                    <label className="flex gap-2.5 items-center rounded-xl bg-zinc-950/70 border border-zinc-800 p-3 cursor-pointer">
+                    <label className="flex gap-2.5 items-center rounded-xl bg-slate-50/70 border border-slate-200 p-3 cursor-pointer">
                         <input
                             type="checkbox"
                             className="h-4 w-4 rounded accent-purple-500 shrink-0"
@@ -325,8 +325,8 @@ export default function AgentConnections({
                             onChange={e => setContext(e.target.checked)}
                         />
                         <div className="min-w-0">
-                            <span className="block text-zinc-100 font-medium">Share repository context</span>
-                            <span className="block text-[11px] text-zinc-500">Include file tree, key files, and active draft</span>
+                            <span className="block text-slate-800 font-medium">Share repository context</span>
+                            <span className="block text-[11px] text-slate-500">Include file tree, key files, and active draft</span>
                         </div>
                     </label>
 
