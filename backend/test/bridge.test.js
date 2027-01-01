@@ -7,13 +7,13 @@ const { tmpdir } = require('node:os');
 const { join, dirname } = require('node:path');
 
 test('local bridge requires exact origin and pairing, passes prompts over stdin', { timeout: 12000 }, async t => {
-    const dir = await mkdtemp(join(tmpdir(), 'kabada-test-'));
+    const dir = await mkdtemp(join(tmpdir(), 'code-dock-test-'));
     const windows = process.platform === 'win32';
     const bin = windows ? join(dir, 'node_modules/@openai/codex/bin/codex.js') : join(dir, 'codex');
     await mkdir(dirname(bin), { recursive: true });
     await writeFile(bin, (windows ? '' : '#!' + process.execPath + '\n') +
         'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(0,"utf8")); console.log(m[0].content);', { mode: 0o700 });
-    const bridge = spawn(process.execPath, [join(__dirname, '../../frontend/public/kabada-bridge.mjs')], {
+    const bridge = spawn(process.execPath, [join(__dirname, '../../frontend/public/code-dock-bridge.mjs')], {
         env: { PATH: dir, SystemRoot: process.env.SystemRoot, TEMP: tmpdir(), TMP: tmpdir() },
     });
     t.after(async () => {

@@ -71,7 +71,7 @@ async function runBrowser(c: Connection, messages: Message[], signal: AbortSigna
         method: 'POST', redirect: 'error', signal,
         headers: { 'Content-Type': 'application/json', ...(bridge ? { Authorization: 'Bearer ' + c.key } : {}) },
         body: JSON.stringify(bridge ? { agent: c.id, model: c.model, messages } : { model: c.model, messages, stream: false }),
-    }).catch(() => { throw new Error(bridge ? 'Start the Kabada bridge and allow local network access.' : 'Start Ollama and allow this site in OLLAMA_ORIGINS.'); });
+    }).catch(() => { throw new Error(bridge ? 'Start the Code Dock bridge and allow local network access.' : 'Start Ollama and allow this site in OLLAMA_ORIGINS.'); });
     if (!response.ok) throw new Error(bridge ? 'Check pairing code, CLI installation and terminal login.' : 'Check Ollama model and site permissions.');
     const data = await response.json();
     return bridge ? data.reply : data.message?.content;

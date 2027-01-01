@@ -66,7 +66,7 @@ function getLanguageExtension(filename: string) {
     }
 }
 
-const kabadaTheme = EditorView.theme({
+const codeDockTheme = EditorView.theme({
     '&': {
         height: '100%',
         backgroundColor: '#09090b',
@@ -175,7 +175,7 @@ export default function CodeEditor({ value, filename, readOnly, wordWrap, onChan
                 saveBinding,
                 keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, indentWithTab]),
                 oneDark,
-                kabadaTheme,
+                codeDockTheme,
                 EditorState.tabSize.of(2),
                 readOnlyComp.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
                 wrapComp.current.of(wordWrap ? EditorView.lineWrapping : []),

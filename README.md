@@ -1,10 +1,10 @@
-# QuickShare (Kabada)
+# Code Dock
 
 A secure file sharing application with real-time updates, clipboard sharing, and messaging features.
 
 ## Browser IDE
 
-See the [Kabada Agent setup guide](AI-SETUP.md) for sign-in, personal keys, on-device models and local coding agents.
+See the [Code Dock Agent setup guide](AI-SETUP.md) for sign-in, personal keys, on-device models and local coding agents.
 
 ## Features
 

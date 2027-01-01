@@ -13,7 +13,7 @@ const groq = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
 const bridge = { mode: 'bridge', confirm: true } as const;
 
 export const providers: Record<string, Provider> = {
-    shared: { name: 'Kabada · Groq', mode: 'shared', access: 'Shared server quota, if configured.', models: groq, url: 'https://console.groq.com/docs/rate-limits' },
+    shared: { name: 'Code Dock · Groq', mode: 'shared', access: 'Shared server quota, if configured.', models: groq, url: 'https://console.groq.com/docs/rate-limits' },
     openrouter: { name: 'OpenRouter', mode: 'key', access: 'Free models only. Requests may go to different providers with different privacy policies.', models: ['openrouter/free'], custom: true, url: 'https://openrouter.ai/settings/keys' },
     zai: { name: 'Z.AI', mode: 'key', access: 'Free Flash models, subject to limits.', models: ['glm-4.7-flash', 'glm-4.5-flash'], url: 'https://z.ai/manage-apikey/apikey-list' },
     groq: { name: 'Groq', mode: 'key', access: 'Free tier with per-model quotas. Check your plan and token limits.', models: groq, custom: true, confirm: true, url: 'https://console.groq.com/keys' },

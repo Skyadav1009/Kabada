@@ -151,7 +151,7 @@ const initDiscordBot = () => {
   const commands = [
     new SlashCommandBuilder()
       .setName('link')
-      .setDescription('Link this channel to a QuickShare container')
+      .setDescription('Link this channel to a Code Dock container')
       .addStringOption(option =>
         option.setName('container_id')
           .setDescription('The container ID to link')
@@ -251,8 +251,8 @@ const initDiscordBot = () => {
         case 'help': {
           const embed = new EmbedBuilder()
             .setColor(0xF59E0B)
-            .setTitle('📦 QuickShare Bot Commands')
-            .setDescription('Control your QuickShare container directly from Discord!')
+            .setTitle('📦 Code Dock Bot Commands')
+            .setDescription('Control your Code Dock container directly from Discord!')
             .addFields(
               { name: '🔗 `/link <container_id> [admin_password]`', value: 'Link this channel to a container' },
               { name: '🔓 `/unlink`', value: 'Unlink this channel' },
@@ -266,7 +266,7 @@ const initDiscordBot = () => {
               { name: '💬 `/chat <message>`', value: 'Send chat message' },
               { name: '📤 **Upload files**', value: 'Just attach files to any message!' }
             )
-            .setFooter({ text: 'QuickShare • Secure file sharing' });
+            .setFooter({ text: 'Code Dock • Secure file sharing' });
           await interaction.reply({ embeds: [embed] });
           break;
         }

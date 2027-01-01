@@ -29,7 +29,7 @@ const Navbar: React.FC<NavbarProps> = ({ onHome, repoInfo }) => {
                   <path d="M256 64 192 96l64 48 64-48L256 64zM128 160 64 192l64 48 64-48-64-32zM384 160l-64 32 64 48 64-48-64-32zM256 256l-64 48 64 48 64-48-64-48zM128 320 64 352l64 48 64-48-64-48zM384 320l-64 48 64 48 64-48-64-48z" />
                 </g>
               </svg>
-              <span className="ml-1.5 text-sm font-bold text-white">Kabada</span>
+              <span className="ml-1.5 text-sm font-bold text-white">Code Dock</span>
             </button>
             {repoInfo && (
               <>

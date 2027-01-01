@@ -29,7 +29,7 @@ for event in reversed(list(conversation.state.events)):
     if msg:
         text = "".join(getattr(part, "text", "") for part in msg.content)
     if text:
-        print("KABADA_RESULT=" + json.dumps(text))
+        print("CODE_DOCK_RESULT=" + json.dumps(text))
         break
 `;
 
@@ -71,8 +71,8 @@ function command(agent, model) {
 function extract(agent, stdout) {
     const lines = stdout.split(/\r?\n/);
     if (agent === 'openhands') {
-        const result = lines.findLast(line => line.startsWith('KABADA_RESULT='));
-        return result && JSON.parse(result.slice('KABADA_RESULT='.length));
+        const result = lines.findLast(line => line.startsWith('CODE_DOCK_RESULT='));
+        return result && JSON.parse(result.slice('CODE_DOCK_RESULT='.length));
     }
     if (agent === 'opencode') {
         const events = [];
@@ -149,7 +149,7 @@ createServer(async (req, res) => {
         busy = false;
     }
 }).listen(47831, '127.0.0.1', () => {
-    console.log('Only pair with your trusted Kabada site:', origin.origin);
+    console.log('Only pair with your trusted Code Dock site:', origin.origin);
     console.log('Pairing code:', code);
     console.log('Requests use your local agent accounts. Press Ctrl+C to disconnect.');
 });

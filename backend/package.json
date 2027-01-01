@@ -1,7 +1,7 @@
 {
-  "name": "quickshare-backend",
+  "name": "code-dock-backend",
   "version": "1.0.0",
-  "description": "Backend server for QuickShare file sharing app",
+  "description": "Backend server for Code Dock file sharing app",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

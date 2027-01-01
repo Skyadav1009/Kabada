@@ -13,7 +13,7 @@ function finish(result: { code?: string | null; token?: string | null }) {
 }
 
 if (!nonce || !/^[a-f0-9-]{36}$/.test(nonce)) {
-    status.textContent = 'Start sign-in from the Kabada Agent panel.';
+    status.textContent = 'Start sign-in from the Code Dock Agent panel.';
 } else if (params.get('provider') === 'puter') {
     import('@heyputer/puter.js').then(({ puter }) => {
         status.textContent = 'Your Puter account covers model usage. Allow popups to continue.';

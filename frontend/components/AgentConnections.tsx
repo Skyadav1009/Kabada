@@ -218,10 +218,10 @@ export default function AgentConnections({
                             <p>On your computer, set up the agent in a terminal. Use trusted code only.</p>
                             <pre className="whitespace-pre-wrap break-all bg-zinc-900 p-2 rounded-lg text-zinc-200">{p.setup}</pre>
                             <p>
-                                <a className="text-purple-300 underline font-medium" href="/kabada-bridge.mjs" download>Download the bridge</a>{' '}
+                                <a className="text-purple-300 underline font-medium" href="/code-dock-bridge.mjs" download>Download the bridge</a>{' '}
                                 and run it with Node 22+:
                             </p>
-                            <pre className="whitespace-pre-wrap break-all bg-zinc-900 p-2 rounded-lg text-zinc-200">node kabada-bridge.mjs {location.origin}</pre>
+                            <pre className="whitespace-pre-wrap break-all bg-zinc-900 p-2 rounded-lg text-zinc-200">node code-dock-bridge.mjs {location.origin}</pre>
                         </div>
                     )}
 
@@ -274,7 +274,7 @@ export default function AgentConnections({
                                 onChange={e => patch({ key: e.target.value.trim(), allowBilling: false })}
                             />
                             <p className="text-[11px] text-zinc-500 leading-relaxed">
-                                {bridge ? 'Pairing stays local. Keep the bridge running.' : 'Keys pass through Kabada’s backend on each request. Unsaved keys clear on reload.'}
+                                {bridge ? 'Pairing stays local. Keep the bridge running.' : 'Keys pass through Code Dock’s backend on each request. Unsaved keys clear on reload.'}
                             </p>
                         </div>
                     )}

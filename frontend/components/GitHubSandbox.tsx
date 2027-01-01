@@ -658,7 +658,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
         if (containerStatus === 'idle') {
             // Show welcome message
             term.writeln('\x1b[1;33m  ╔═══════════════════════════════════════╗\x1b[0m');
-            term.writeln('\x1b[1;33m  ║\x1b[0m   \x1b[1;37mKabada Sandbox Terminal\x1b[0m              \x1b[1;33m║\x1b[0m');
+            term.writeln('\x1b[1;33m  ║\x1b[0m   \x1b[1;37mCode Dock Sandbox Terminal\x1b[0m           \x1b[1;33m║\x1b[0m');
             term.writeln('\x1b[1;33m  ╚═══════════════════════════════════════╝\x1b[0m');
             term.writeln('');
             term.writeln('  \x1b[90mClick \x1b[1;32m▶ Run\x1b[0m\x1b[90m to boot the development environment.\x1b[0m');
@@ -2078,7 +2078,7 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-sm font-semibold text-white truncate">Kabada Agent</span>
+                                            <span className="text-sm font-semibold text-white truncate">Code Dock Agent</span>
                                             {agentLoading && (
                                                 <span className="h-2 w-2 rounded-full bg-purple-400 animate-pulse shrink-0" />
                                             )}
@@ -2604,9 +2604,9 @@ const GitHubSandbox: React.FC<GitHubSandboxProps> = ({ importResult, initialCont
                                         placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
                                     />
                                     <p className="text-[11px] text-zinc-600 mt-1">
-                                        Needs <span className="text-amber-500/70">repo</span> scope. Sent through the Kabada backend only for your push.
+                                        Needs <span className="text-amber-500/70">repo</span> scope. Sent through the Code Dock backend only for your push.
                                         <a
-                                            href="https://github.com/settings/tokens/new?scopes=repo&description=Kabada%20IDE"
+                                            href="https://github.com/settings/tokens/new?scopes=repo&description=Code%20Dock%20IDE"
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="text-amber-500/70 hover:text-amber-400 ml-1 underline"

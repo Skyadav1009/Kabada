@@ -140,7 +140,7 @@ async function preview(s) {
     if (install.exitCode !== 0) throw invalid('Dependency install failed. ' + install.output.slice(-1200));
     const host = s.box.getHost(5173);
     s.server = await s.box.commands.run(
-        'npm run ' + script + (vite ? ' -- --host 0.0.0.0 --port 5173 --strictPort' : '') + ' > /tmp/kabada-preview.log 2>&1',
+        'npm run ' + script + (vite ? ' -- --host 0.0.0.0 --port 5173 --strictPort' : '') + ' > /tmp/code-dock-preview.log 2>&1',
         { cwd, background: true, timeoutMs: 0, envs: { HOST: '0.0.0.0', __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: host } }
     );
     s.previewSignature = signature;
@@ -149,7 +149,7 @@ async function preview(s) {
         if (s.port) return;
         await new Promise(resolve => setTimeout(resolve, 1500));
     }
-    const log = await s.box.commands.run('tail -25 /tmp/kabada-preview.log || true');
+    const log = await s.box.commands.run('tail -25 /tmp/code-dock-preview.log || true');
     throw invalid('No dev server detected. ' + clean(log.stdout).slice(-1200));
 }
 

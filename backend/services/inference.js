@@ -50,10 +50,10 @@ async function openCode(apiKey, messages, signal) {
     signal.addEventListener('abort', close, { once: true });
     try {
         signal.throwIfAborted();
-        await sandbox.files.write('/tmp/kabada-input', JSON.stringify(messages));
+        await sandbox.files.write('/tmp/code-dock-input', JSON.stringify(messages));
         signal.throwIfAborted();
         const { stdout } = await sandbox.commands.run(
-            'npx --yes opencode-ai@1.19.0 run --pure --format json --model opencode/big-pickle < /tmp/kabada-input',
+            'npx --yes opencode-ai@1.19.0 run --pure --format json --model opencode/big-pickle < /tmp/code-dock-input',
             { timeoutMs: 145000, envs: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: { '*': 'deny' } }) } }
         );
         return { text: parseOpenCode(stdout) };

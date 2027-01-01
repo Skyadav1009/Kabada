@@ -91,7 +91,7 @@ function fetchBuffer(url, redirects = 0) {
         const proto = url.startsWith('https') ? https : http;
         const options = {
             headers: {
-                'User-Agent': 'Kabada-GitHub-Import/1.0',
+                'User-Agent': 'CodeDock-GitHub-Import/1.0',
 
             },
         };
@@ -141,7 +141,7 @@ function fetchJson(url, headers = {}) {
         const proto = url.startsWith('https') ? https : http;
         const options = {
             headers: {
-                'User-Agent': 'Kabada-GitHub-Import/1.0',
+                'User-Agent': 'CodeDock-GitHub-Import/1.0',
                 Accept: 'application/vnd.github.v3+json',
                 ...headers,
             },
@@ -379,7 +379,7 @@ router.post('/import', async (req, res) => {
 
         console.log(`📂 Extracted ${files.length} files (${skippedCount} skipped), total ${Math.round(totalSize / 1024)}KB`);
 
-        // 5. Create a Kabada container
+        // 5. Create a Code Dock container
         const containerName = `gh-${owner}-${repo}`.substring(0, 50);
         const autoPassword = crypto.randomBytes(6).toString('hex'); // 12-char random password
 
@@ -554,7 +554,7 @@ router.post('/commit', async (req, res) => {
         const githubHeaders = {
             Authorization: `token ${token}`,
             Accept: 'application/vnd.github.v3+json',
-            'User-Agent': 'Kabada-GitHub-IDE/1.0',
+            'User-Agent': 'CodeDock-GitHub-IDE/1.0',
         };
 
         // 1. Get current file SHA (needed for updates, not for new files)
@@ -755,7 +755,7 @@ router.post('/commit-batch', async (req, res) => {
         const githubHeaders = {
             Authorization: `token ${token}`,
             Accept: 'application/vnd.github.v3+json',
-            'User-Agent': 'Kabada-GitHub-IDE/1.0',
+            'User-Agent': 'CodeDock-GitHub-IDE/1.0',
         };
         const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
         const apiBase = `https://api.github.com/repos/${owner}/${repo}`;
